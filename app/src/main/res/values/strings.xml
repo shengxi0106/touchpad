@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">手机触摸板</string>
+    <string name="acc_label">触摸板手势服务</string>
+    <string name="acc_description">把手机触摸板上的操作转换成平板上的点击和滑动。仅在你主动开启接收端模式后工作。</string>
+    <string name="channel_name">虚拟光标</string>
+</resources>

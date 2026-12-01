@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  经典鼠标箭头：黑色实体 + 白色描边。
+  白色描边同时充当外轮廓，深色界面和浅色界面上都看得清。
+
+  坐标说明：视口 20x27 与控件 20dp x 27dp 一一对应，1 单位 = 1dp。
+  箭头尖端在 (2.5, 2)，代码里的 HOTSPOT_FX/FY 必须与此保持一致，
+  否则点击点会与看到的尖端错开。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="27dp"
+    android:viewportWidth="20"
+    android:viewportHeight="27">
+
+    <!-- 白色描边层：比实体外扩约 1.2dp，形成白边。
+         圆角连接会在尖端多出 1.2dp 的白帽，代码里的热点正是按这个白帽顶点算的。 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M2.5,2 L2.5,22.3 L7.4,18 L10.4,25 L13.6,23.6 L10.6,16.6 L17.9,16.6 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.4" />
+
+    <!-- 黑色实体 -->
+    <path
+        android:fillColor="#FF14161A"
+        android:pathData="M2.5,2 L2.5,22.3 L7.4,18 L10.4,25 L13.6,23.6 L10.6,16.6 L17.9,16.6 Z" />
+</vector>

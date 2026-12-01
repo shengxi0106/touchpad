@@ -1,0 +1,36 @@
+# ---- Android / Gradle ----
+.gradle/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# 本机 SDK 路径，因机器而异，绝不能提交
+local.properties
+
+# ---- IDE ----
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+
+# ---- 签名材料（永远不要提交）----
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+
+# ---- Node（中继服务）----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# ---- 杂项 ----
+*.log
+*.hprof

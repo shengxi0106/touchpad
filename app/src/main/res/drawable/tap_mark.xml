@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 点击落点标记：空心红圈，圈心就是系统真正点到的位置。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#33E53E3E" />
+    <stroke
+        android:width="2dp"
+        android:color="#FFE53E3E" />
+</shape>

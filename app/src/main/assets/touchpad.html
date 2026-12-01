@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="触控板">
+<meta name="theme-color" content="#08090B">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<title>触控板</title>
+<style>
+/* ==========================================================================
+   触控板 · Design Tokens
+   暗色单主题（遥控器不需要浅色），所有表面都建立在 #08090B 之上，
+   靠"层级亮度 + 半透明细线"区分层次，不用一条生硬的实线黑框。
+   ========================================================================== */
+:root{
+  --bg:#08090B;
+  --surface:#14171C;
+  --surface-hi:#1A1F26;
+  --surface-xhi:#232A35;
+
+  --line:rgba(255,255,255,.07);
+  --line-hi:rgba(255,255,255,.14);
+
+  --text:#EDF0F5;      /* 对 #08090B 约 16:1 */
+  --text-2:#A2ABB9;    /* 约 7.4:1 */
+  --text-3:#7E8898;    /* 约 4.6:1，仅用于辅助文案 */
+
+  --accent:#7B8CFF;
+  --accent-soft:rgba(123,140,255,.16);
+  --ok:#37D399;
+  --warn:#F5B942;
+  --danger:#FB7185;
+
+  --r-pad:26px;
+  --r-dock:16px;
+
+  --ease-out:cubic-bezier(0,0,.2,1);
+  --spring:cubic-bezier(.16,1,.3,1);
+}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+
+html{
+  background:var(--bg);
+  /* 提前钉住底色，Safari 首帧不会闪白 */
+  color-scheme:dark;
+}
+
+html,body{
+  margin:0;padding:0;height:100%;width:100%;
+  position:fixed;top:0;left:0;right:0;bottom:0;
+  overflow:hidden;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",
+              "Microsoft YaHei",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+  touch-action:none;
+  color:var(--text);
+  background:var(--bg);
+}
+
+/* 顶部一层极淡的冷光，让纯暗底不至于"死黑" */
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(120% 60% at 50% -12%,rgba(123,140,255,.10) 0%,transparent 62%),
+    radial-gradient(80% 50% at 50% 112%,rgba(55,211,153,.05) 0%,transparent 60%);
+}
+
+.app{
+  position:relative;z-index:1;
+  height:100%;
+  display:flex;flex-direction:column;
+  padding:
+    env(safe-area-inset-top,0px)
+    calc(env(safe-area-inset-right,0px) + 16px)
+    env(safe-area-inset-bottom,0px)
+    calc(env(safe-area-inset-left,0px) + 16px);
+}
+
+/* ============================ 顶栏 ============================ */
+.bar{
+  flex:0 0 auto;
+  display:flex;align-items:center;gap:8px;
+  padding:12px 2px 10px;
+  min-height:52px;
+}
+
+.status{
+  display:flex;align-items:center;gap:8px;
+  min-width:0;
+}
+
+.dot{
+  width:7px;height:7px;flex:0 0 auto;border-radius:50%;
+  background:var(--text-3);
+  box-shadow:0 0 0 3px rgba(255,255,255,.04);
+  transition:background .3s var(--ease-out),box-shadow .3s var(--ease-out);
+}
+.dot.connecting{background:var(--warn);box-shadow:0 0 0 3px rgba(245,185,66,.14);animation:breathe 1.6s ease-in-out infinite}
+.dot.online{background:var(--ok);box-shadow:0 0 0 3px rgba(55,211,153,.16),0 0 10px rgba(55,211,153,.45)}
+.dot.offline{background:var(--danger);box-shadow:0 0 0 3px rgba(251,113,133,.14)}
+
+@keyframes breathe{0%,100%{opacity:1}50%{opacity:.42}}
+
+.status-text{
+  font-size:12.5px;font-weight:500;letter-spacing:.01em;
+  color:var(--text-2);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:color .3s var(--ease-out);
+}
+.dot.online + .status-text{color:var(--text-2)}
+
+.spacer{flex:1 1 auto;min-width:8px}
+
+/* 延迟徽章：等宽数字，避免跳动时宽度抖 */
+.lat{
+  display:inline-flex;align-items:baseline;gap:3px;
+  height:26px;padding:0 9px;
+  border-radius:9px;
+  border:1px solid var(--line);
+  background:rgba(255,255,255,.03);
+  font-variant-numeric:tabular-nums;
+  font-feature-settings:"tnum" 1;
+  transition:border-color .3s var(--ease-out),background .3s var(--ease-out);
+}
+.lat[hidden]{display:none}
+.lat b{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:12.5px;font-weight:600;line-height:26px;
+  color:var(--text-2);
+  transition:color .3s var(--ease-out);
+}
+.lat em{
+  font-style:normal;font-size:9.5px;font-weight:600;
+  letter-spacing:.06em;text-transform:uppercase;
+  color:var(--text-3);
+  line-height:26px;
+}
+.lat.ok b{color:var(--ok)}
+.lat.warn b{color:var(--warn)}
+.lat.bad b{color:var(--danger)}
+.lat.warn{border-color:rgba(245,185,66,.22);background:rgba(245,185,66,.06)}
+.lat.bad{border-color:rgba(251,113,133,.24);background:rgba(251,113,133,.07)}
+
+/* 圆形图标按钮：44×44 触控目标，视觉 36×36 */
+.icon-btn{
+  -webkit-appearance:none;appearance:none;
+  width:44px;height:44px;flex:0 0 auto;
+  margin-right:-4px;
+  display:inline-flex;align-items:center;justify-content:center;
+  border-radius:14px;
+  border:1px solid var(--line);
+  background:rgba(255,255,255,.025);
+  color:var(--text-3);
+  font-family:inherit;font-size:15px;font-weight:600;
+  cursor:pointer;
+  transition:color .18s var(--ease-out),background .18s var(--ease-out),
+             border-color .18s var(--ease-out),transform .12s var(--ease-out);
+}
+@media (hover:hover){
+  .icon-btn:hover{color:var(--text);background:rgba(255,255,255,.05);border-color:var(--line)}
+}
+.icon-btn:active{transform:scale(.92);background:rgba(255,255,255,.08);color:var(--text)}
+.icon-btn:focus-visible{
+  outline:none;
+  box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent);
+  color:var(--text);
+}
+
+/* ============================ 触控区 ============================ */
+.pad{
+  position:relative;
+  flex:1 1 auto;min-height:0;
+  border-radius:var(--r-pad);
+  border:1px solid var(--line);
+  background:
+    radial-gradient(130% 100% at 50% -20%,#191E26 0%,#101318 48%,#0B0D11 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.05),
+    0 26px 60px -34px rgba(0,0,0,.95);
+  overflow:hidden;
+  touch-action:none;
+  display:flex;align-items:center;justify-content:center;
+  transition:border-color .28s var(--ease-out),box-shadow .28s var(--ease-out);
+}
+.pad.active{
+  border-color:rgba(123,140,255,.30);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.07),
+    0 0 0 1px rgba(123,140,255,.10),
+    0 26px 60px -34px rgba(0,0,0,.95);
+}
+
+/* 细微点阵：告诉用户"这里可以拖"，又不会抢视觉 */
+.pad-grid{
+  position:absolute;inset:0;pointer-events:none;
+  background-image:radial-gradient(rgba(255,255,255,.085) 1px,transparent 1px);
+  background-size:24px 24px;
+  -webkit-mask-image:radial-gradient(76% 66% at 50% 46%,#000 0%,rgba(0,0,0,.4) 56%,transparent 80%);
+  mask-image:radial-gradient(76% 66% at 50% 46%,#000 0%,rgba(0,0,0,.4) 56%,transparent 80%);
+}
+
+/* 中心参照环：提示语退场后它才出现，给"这块面还在工作"一个锚点 */
+.pad-mark{
+  position:absolute;left:50%;top:50%;
+  width:84px;height:84px;margin:-42px 0 0 -42px;
+  border-radius:50%;
+  border:1px solid rgba(255,255,255,.05);
+  box-shadow:inset 0 0 24px rgba(123,140,255,.05);
+  pointer-events:none;
+  opacity:0;
+  transition:opacity .4s var(--ease-out);
+}
+.pad.touched .pad-mark{opacity:1}
+
+/* 按下时从顶部亮起的冷光 */
+.pad-glow{
+  position:absolute;inset:-30% -30% auto -30%;height:130%;
+  pointer-events:none;opacity:0;
+  background:radial-gradient(50% 50% at 50% 22%,rgba(123,140,255,.20) 0%,transparent 68%);
+  transition:opacity .3s var(--ease-out);
+}
+.pad.active .pad-glow{opacity:1}
+
+/* 空状态提示 */
+.hint{
+  position:relative;z-index:2;
+  max-width:260px;padding:0 24px;
+  text-align:center;
+  pointer-events:none;
+  opacity:1;
+  transition:opacity .3s var(--ease-out),transform .3s var(--ease-out);
+}
+.hint.is-hidden{opacity:0;transform:scale(.97)}
+.hint-title{
+  display:block;
+  font-size:13px;font-weight:600;letter-spacing:.02em;
+  color:var(--text-2);
+  margin-bottom:10px;
+}
+.hint-row{
+  display:block;
+  font-size:12.5px;line-height:1.9;
+  color:var(--text-3);
+}
+.hint-row b{
+  font-weight:600;
+  color:var(--text-2);
+}
+.hint-tip{
+  display:block;
+  margin-top:14px;
+  font-size:11px;letter-spacing:.02em;
+  color:rgba(126,136,152,.9);
+}
+
+/* 断线时触控区不能是一块死黑：给一个明确的"在重连"状态 */
+.pad-state{
+  position:absolute;left:50%;top:50%;
+  transform:translate(-50%,-50%) scale(.96);
+  display:inline-flex;align-items:center;gap:9px;
+  padding:9px 15px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:rgba(20,23,28,.86);
+  color:var(--text-2);
+  font-size:12.5px;letter-spacing:.01em;white-space:nowrap;
+  pointer-events:none;
+  opacity:0;
+  transition:opacity .28s var(--ease-out),transform .34s var(--spring);
+}
+.pad.offline .pad-state{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.pad.offline .hint{opacity:0}
+.pad.offline .pad-mark{opacity:0}
+
+.spin{
+  width:12px;height:12px;flex:0 0 auto;
+  border-radius:50%;
+  border:1.5px solid rgba(255,255,255,.16);
+  border-top-color:var(--accent);
+  animation:spin .9s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* 跟随手指的小光点 */
+.finger{
+  position:absolute;left:0;top:0;
+  width:16px;height:16px;margin:-8px 0 0 -8px;
+  border-radius:50%;
+  pointer-events:none;
+  opacity:0;transform:translate3d(-99px,-99px,0);
+  background:radial-gradient(circle,rgba(190,200,255,.95) 0%,rgba(123,140,255,.55) 45%,rgba(123,140,255,0) 72%);
+  box-shadow:0 0 22px 7px rgba(123,140,255,.20);
+  transition:opacity .18s var(--ease-out);
+  will-change:transform;
+}
+.finger.show{opacity:1}
+
+/* 轻点涟漪 */
+.ripple{
+  position:absolute;left:0;top:0;
+  width:52px;height:52px;margin:-26px 0 0 -26px;
+  border-radius:50%;
+  border:1px solid rgba(123,140,255,.55);
+  background:radial-gradient(circle,rgba(123,140,255,.20),transparent 70%);
+  pointer-events:none;opacity:0;
+  animation:rippleOut .52s var(--ease-out) forwards;
+}
+@keyframes rippleOut{
+  0%{opacity:.9;transform:scale(.42)}
+  100%{opacity:0;transform:scale(1.35)}
+}
+
+/* ============================ 底部按键 ============================ */
+.dock{
+  flex:0 0 auto;
+  display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+  padding:10px 0 calc(env(safe-area-inset-bottom,0px) * 0 + 10px);
+}
+
+.key{
+  -webkit-appearance:none;appearance:none;
+  position:relative;overflow:hidden;
+  height:56px;min-width:0;
+  display:inline-flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:3px;
+  border-radius:var(--r-dock);
+  border:1px solid var(--line);
+  background:linear-gradient(180deg,var(--surface-hi) 0%,var(--surface) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.055),
+    0 6px 14px -12px rgba(0,0,0,.9);
+  color:var(--text-2);
+  font-family:inherit;
+  cursor:pointer;
+  touch-action:manipulation;
+  transition:transform .13s var(--ease-out),
+             background .18s var(--ease-out),
+             border-color .18s var(--ease-out),
+             color .18s var(--ease-out),
+             box-shadow .18s var(--ease-out);
+}
+.key svg{width:18px;height:18px;display:block;flex:0 0 auto}
+.key span{font-size:11.5px;font-weight:500;letter-spacing:.02em;line-height:1}
+
+@media (hover:hover){
+  .key:hover{
+    color:var(--text);
+    border-color:var(--line-hi);
+    background:linear-gradient(180deg,var(--surface-xhi) 0%,var(--surface-hi) 100%);
+  }
+}
+
+/* 按压：下沉 + 冷色描边，物理反馈明确 */
+.key:active,
+.key.is-down{
+  transform:scale(.965);
+  color:var(--text);
+  border-color:rgba(123,140,255,.38);
+  background:linear-gradient(180deg,#2A3241 0%,#1E242E 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.08),
+    0 0 0 3px var(--accent-soft),
+    0 0 22px -6px rgba(123,140,255,.35);
+}
+
+/* 已发出指令：一圈快速扩散的确认环（替代"按钮没反应"的错觉） */
+.key.is-sent::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;
+  border:1px solid rgba(123,140,255,.55);
+  animation:sentOut .42s var(--ease-out) forwards;
+  pointer-events:none;
+}
+@keyframes sentOut{
+  0%{opacity:.85;transform:scale(1)}
+  100%{opacity:0;transform:scale(1.06)}
+}
+
+.key:focus-visible{
+  outline:none;
+  box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent);
+  color:var(--text);
+  border-color:var(--line-hi);
+}
+
+.key[disabled],.key.is-off{
+  opacity:.42;pointer-events:none;
+  filter:saturate(.4);
+}
+
+/* ============================ 手势说明（底部抽屉） ============================ */
+.sheet-layer{
+  position:fixed;inset:0;z-index:60;
+  display:flex;align-items:flex-end;
+  opacity:0;pointer-events:none;
+  transition:opacity .26s var(--ease-out);
+}
+.sheet-layer.open{opacity:1;pointer-events:auto}
+
+.sheet-backdrop{
+  position:absolute;inset:0;
+  background:rgba(4,5,7,.62);
+  -webkit-backdrop-filter:blur(6px);
+  backdrop-filter:blur(6px);
+}
+
+.sheet{
+  position:relative;width:100%;
+  padding:10px 20px calc(env(safe-area-inset-bottom,0px) + 20px);
+  border-radius:24px 24px 0 0;
+  border-top:1px solid var(--line-hi);
+  border-left:1px solid var(--line);
+  border-right:1px solid var(--line);
+  background:rgba(20,23,28,.94);
+  -webkit-backdrop-filter:blur(24px) saturate(140%);
+  backdrop-filter:blur(24px) saturate(140%);
+  box-shadow:0 -24px 60px -20px rgba(0,0,0,.8);
+  transform:translate3d(0,100%,0);
+  transition:transform .34s var(--spring);
+  touch-action:pan-y;
+  max-height:84%;
+  overflow-y:auto;
+  -webkit-overflow-scrolling:touch;
+}
+.sheet-layer.open .sheet{transform:translate3d(0,0,0)}
+
+.sheet-grab{
+  width:36px;height:4px;margin:0 auto 14px;
+  border-radius:2px;background:rgba(255,255,255,.16);
+}
+
+.sheet h2{
+  margin:0 0 4px;
+  font-size:15px;font-weight:600;letter-spacing:.01em;
+  color:var(--text);
+}
+.sheet-sub{
+  margin:0 0 16px;
+  font-size:12px;line-height:1.6;
+  color:var(--text-3);
+}
+
+.sheet-list{list-style:none;margin:0 0 14px;padding:0}
+.sheet-list li{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:11px 0;
+  border-bottom:1px solid rgba(255,255,255,.055);
+  font-size:13px;
+}
+.sheet-list li:last-child{border-bottom:0}
+.sheet-list .g{color:var(--text-2);font-weight:500;white-space:nowrap}
+.sheet-list .a{color:var(--text-3);text-align:right;font-size:12.5px}
+
+.sheet-note{
+  margin:0 0 18px;padding:10px 12px;
+  border-radius:12px;
+  border:1px solid rgba(245,185,66,.18);
+  background:rgba(245,185,66,.07);
+  font-size:11.5px;line-height:1.65;color:#D8B472;
+}
+
+.sheet-close{
+  -webkit-appearance:none;appearance:none;
+  width:100%;height:48px;
+  border-radius:14px;
+  border:1px solid var(--line-hi);
+  background:linear-gradient(180deg,var(--surface-xhi),var(--surface-hi));
+  color:var(--text);
+  font-family:inherit;font-size:14px;font-weight:600;letter-spacing:.02em;
+  cursor:pointer;
+  transition:transform .12s var(--ease-out),background .18s var(--ease-out);
+}
+.sheet-close:active{transform:scale(.98);background:var(--surface-xhi)}
+.sheet-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
+
+/* ============================ Toast ============================ */
+.toast{
+  position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 66px);
+  z-index:70;
+  transform:translate(-50%,-10px);
+  display:inline-flex;align-items:center;gap:8px;
+  max-width:calc(100% - 48px);
+  padding:9px 14px;
+  border-radius:12px;
+  border:1px solid var(--line-hi);
+  background:rgba(26,31,38,.94);
+  -webkit-backdrop-filter:blur(18px) saturate(150%);
+  backdrop-filter:blur(18px) saturate(150%);
+  box-shadow:0 16px 40px -16px rgba(0,0,0,.9);
+  color:var(--text);
+  font-size:12.5px;font-weight:500;line-height:1.45;
+  opacity:0;pointer-events:none;
+  transition:opacity .22s var(--ease-out),transform .28s var(--spring);
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast i{
+  width:6px;height:6px;border-radius:50%;flex:0 0 auto;
+  background:var(--text-3);
+}
+.toast.ok i{background:var(--ok);box-shadow:0 0 8px rgba(55,211,153,.6)}
+.toast.warn i{background:var(--warn);box-shadow:0 0 8px rgba(245,185,66,.6)}
+.toast.err i{background:var(--danger);box-shadow:0 0 8px rgba(251,113,133,.6)}
+
+/* ============================ 横屏 / 小屏适配 ============================ */
+@media (orientation:landscape) and (max-height:520px){
+  .app{
+    padding-left:calc(env(safe-area-inset-left,0px) + 12px);
+    padding-right:calc(env(safe-area-inset-right,0px) + 12px);
+  }
+  .bar{padding:2px 2px 6px;min-height:40px}
+  .pad{border-radius:20px}
+  .hint{max-width:none;padding:0 16px;white-space:nowrap}
+  .hint-title{display:inline;margin:0 6px 0 0;font-size:12.5px}
+  .hint-row{display:inline;font-size:11.5px}
+  .hint-row + .hint-row::before{content:" · ";color:var(--text-3)}
+  .hint-tip{display:none}
+  .dock{gap:6px;padding:6px 0}
+  .key{height:46px;flex-direction:row;gap:7px;border-radius:13px}
+  .key svg{width:16px;height:16px}
+  .key span{font-size:12px}
+
+  /* 横屏高度只有 390，竖排的抽屉会把"知道了"顶出屏幕：
+     改成两列 + 取消副标题，保证内容一次看完，不用滚。 */
+  .sheet{
+    max-height:96%;
+    padding:8px 20px calc(env(safe-area-inset-bottom,0px) + 12px);
+    border-radius:20px 20px 0 0;
+  }
+  .sheet-grab{margin-bottom:8px}
+  .sheet h2{font-size:14px}
+  .sheet-sub{display:none}
+  .sheet-list{
+    display:grid;grid-template-columns:1fr 1fr;
+    column-gap:28px;margin:6px 0 10px;
+  }
+  .sheet-list li{padding:7px 0;font-size:12.5px}
+  .sheet-note{margin-bottom:10px;padding:8px 10px;font-size:11px;line-height:1.5}
+  .sheet-close{height:42px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,
+  *::before,
+  *::after{
+    animation-duration:.001ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.001ms !important;
+  }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <header class="bar">
+    <div class="status" role="status" aria-live="polite" aria-atomic="true">
+      <i class="dot connecting" id="dot"></i>
+      <span class="status-text" id="st">正在连接…</span>
+    </div>
+    <span class="spacer"></span>
+    <div class="lat" id="latChip" hidden>
+      <b id="lat">--</b><em>ms</em>
+    </div>
+    <button class="icon-btn" id="helpBtn" type="button"
+            aria-label="手势说明" aria-haspopup="dialog" aria-expanded="false">?</button>
+  </header>
+
+  <main class="pad" id="pad" role="region" aria-label="触控区">
+    <div class="pad-grid" aria-hidden="true"></div>
+    <div class="pad-glow" aria-hidden="true"></div>
+    <div class="pad-mark" aria-hidden="true"></div>
+
+    <div class="hint" id="hint">
+      <span class="hint-title">单指移动 · 轻点点按</span>
+      <span class="hint-row"><b>双指</b> 上下滚动</span>
+      <span class="hint-row"><b>双指开合</b> 缩放页面</span>
+      <span class="hint-tip">在平板上开始输入前，先轻点一下它</span>
+    </div>
+
+    <div class="pad-state" aria-hidden="true">
+      <i class="spin"></i><span>正在重新连接…</span>
+    </div>
+
+    <div class="finger" id="finger" aria-hidden="true"></div>
+  </main>
+
+  <nav class="dock" aria-label="系统按键">
+    <button class="key" type="button" data-cmd="HOME">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3.6 10.4 12 3.6l8.4 6.8V19a1.6 1.6 0 0 1-1.6 1.6h-4.2v-6.1H9.4v6.1H5.2A1.6 1.6 0 0 1 3.6 19z"/>
+      </svg>
+      <span>主页</span>
+    </button>
+
+    <button class="key" type="button" data-cmd="BACK">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14.6 4.8 7.4 12l7.2 7.2"/>
+      </svg>
+      <span>返回</span>
+    </button>
+
+    <button class="key" type="button" data-cmd="VOL|-1">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4.2 9.6h3.1L11.6 6v12L7.3 14.4H4.2z"/>
+        <path d="M15.4 12h5"/>
+      </svg>
+      <span>音量 −</span>
+    </button>
+
+    <button class="key" type="button" data-cmd="VOL|1">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4.2 9.6h3.1L11.6 6v12L7.3 14.4H4.2z"/>
+        <path d="M15.4 12h5M17.9 9.5v5"/>
+      </svg>
+      <span>音量 ＋</span>
+    </button>
+  </nav>
+
+</div>
+
+<div class="sheet-layer" id="sheetLayer" aria-hidden="true">
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <h2 id="sheetTitle">手势说明</h2>
+    <p class="sheet-sub">你的手指在这块区域上动作，平板上的光标跟着动。</p>
+    <ul class="sheet-list">
+      <li><span class="g">单指滑动</span><span class="a">移动光标</span></li>
+      <li><span class="g">单指轻点</span><span class="a">在光标处点击</span></li>
+      <li><span class="g">双指上下</span><span class="a">滚动</span></li>
+      <li><span class="g">双指开合</span><span class="a">缩放</span></li>
+      <li><span class="g">底部按键</span><span class="a">主页 / 返回 / 音量</span></li>
+    </ul>
+    <p class="sheet-note">
+      网页版暂不支持长按拖拽：那需要注入系统级手势，浏览器里做不到。
+      需要按住拖动时，请改用安卓手机端。
+    </p>
+    <button class="sheet-close" id="sheetClose" type="button">知道了</button>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><i></i><span id="toastText"></span></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var pad    = document.getElementById('pad');
+  var dot    = document.getElementById('dot');
+  var st     = document.getElementById('st');
+  var latEl  = document.getElementById('lat');
+  var latBox = document.getElementById('latChip');
+  var finger = document.getElementById('finger');
+  var hint   = document.getElementById('hint');
+  var toast  = document.getElementById('toast');
+  var toastT = document.getElementById('toastText');
+  var layer  = document.getElementById('sheetLayer');
+  var helpBtn = document.getElementById('helpBtn');
+  var sheetClose = document.getElementById('sheetClose');
+
+  var ws = null, ready = false, retry = null, retryDelay = 800;
+
+  // ---- 协议状态：和安卓手机端 TouchPadView 保持一致 ----
+  // accX/accY 是"累计归一化位移"，平板端拿相邻包的差值算增量。
+  // 用累计而不是单包增量，是为了让丢包不丢位移（丢一包只是那一小段晚点到）。
+  var epoch = 0, seq = 0, accX = 0, accY = 0;
+  var pdx = 0, pdy = 0, lastEmit = 0;
+
+  // ---- 手势状态 ----
+  var mode = 'idle';                  // idle | single | two
+  var downX = 0, downY = 0, downT = 0;
+  var lastX = 0, lastY = 0, moved = false;
+
+  var twoStartD = 0, twoLastD = 0, twoLastX = 0, twoLastY = 0;
+  var twoDecided = false, twoIsPinch = false;
+  var twoLastEmit = 0, twoAccX = 0, twoAccY = 0;
+
+  var SLOP = 10;          // 判定"这是滑动不是点击"的像素阈值
+  var TAP_MS = 350;       // 超过这个时长就不是轻点
+  var EMIT_MS = 8;        // 单指位移节流（与原生一致）
+  var DRAG_MS = 34;       // 双指滚动节流
+  var PINCH_MS = 28;      // 捏合节流
+
+  function base() {
+    // 归一化基准取触控区短边：竖握手感一致，转屏也不会突变
+    return Math.max(1, Math.min(pad.clientWidth || 1, pad.clientHeight || 1));
+  }
+
+  function send(line) {
+    if (ws && ws.readyState === 1) {
+      try { ws.send(line); return true; } catch (e) { return false; }
+    }
+    return false;
+  }
+
+  // ---------------- 界面反馈 ----------------
+  var toastTimer = null;
+  function showToast(text, tone) {
+    toastT.textContent = text;
+    toast.className = 'toast show ' + (tone || '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      toast.className = 'toast ' + (tone || '');
+    }, 2600);
+  }
+
+  // 连接状态：same 值与上一次相同就不动 DOM，免得每帧闪烁
+  var linkState = '';
+  function setLink(state, text) {
+    if (linkState === state + text) return;
+    linkState = state + text;
+    dot.className = 'dot ' + state;
+    st.textContent = text;
+    // 断线时触控区要有交代：换成"正在重新连接"的状态，而不是一块黑
+    pad.classList.toggle('offline', state === 'offline');
+  }
+
+  // 延迟徽章：EMA 平滑，避免数字乱跳
+  var latSm = 0;
+  function setLatency(ms) {
+    latSm = latSm ? (latSm * 0.6 + ms * 0.4) : ms;
+    var v = Math.round(latSm);
+    latEl.textContent = v;
+    latBox.hidden = false;
+    latBox.className = 'lat ' + (v <= 60 ? 'ok' : v <= 130 ? 'warn' : 'bad');
+  }
+  function clearLatency() {
+    latSm = 0;
+    latBox.hidden = true;
+  }
+
+  // 第一次真正上手之后，提示语就退场（并记住，下次不再挡视线）
+  var hintGone = false;
+  function dropHint() {
+    if (hintGone) return;
+    hintGone = true;
+    hint.classList.add('is-hidden');
+    pad.classList.add('touched');
+    try { localStorage.setItem('tp.seen', '1'); } catch (e) {}
+  }
+  try {
+    if (localStorage.getItem('tp.seen') === '1') {
+      hintGone = true;
+      hint.classList.add('is-hidden');
+      pad.classList.add('touched');
+    }
+  } catch (e) {}
+
+  // ---------------- 连接 ----------------
+  function connect() {
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    try {
+      ws = new WebSocket(proto + location.host + '/ws');
+    } catch (e) {
+      scheduleRetry();
+      return;
+    }
+    setLink('connecting', '正在连接…');
+
+    ws.onopen = function () {
+      ready = true;
+      retryDelay = 800;
+      setLink('online', '已连接');
+      clearLatency();
+      ping();
+    };
+    ws.onmessage = function (ev) {
+      var s = String(ev.data || '');
+      // 服务器把我们发过去的 PING 打回来，只做往返计时
+      if (s.indexOf('PONG|') === 0) {
+        var t = parseFloat(s.slice(5));
+        if (!isNaN(t)) {
+          var rtt = performance.now() - t;
+          if (rtt >= 0 && rtt < 5000) setLatency(rtt);
+        }
+      }
+    };
+    ws.onclose = function () {
+      var wasReady = ready;
+      ready = false;
+      clearLatency();
+      if (wasReady) showToast('连接断开，正在重连…', 'warn');
+      setLink('offline', '已断开 · 重连中');
+      scheduleRetry();
+    };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+
+  function scheduleRetry() {
+    if (retry) return;
+    retry = setTimeout(function () {
+      retry = null;
+      // 退避：断得越久重试越慢，但封顶 4 秒，回到前台仍能秒连
+      retryDelay = Math.min(4000, Math.round(retryDelay * 1.5));
+      connect();
+    }, retryDelay);
+  }
+
+  // 心跳兼测速：2.5 秒一次，既让链路上有流量（别被 NAT / 系统判成空闲），
+  // 又顺手拿到往返时间。手机上看到的那个延迟数字就是这么来的。
+  function ping() {
+    if (!ready) return;
+    // 用完整的时间戳（不截成 32 位整数）：截断后页面开久了会溢出成负数，
+    // 延迟就永远算不出来。服务端只是原样打回，不关心里面是什么。
+    send('PING|' + Math.round(performance.now()));
+  }
+  setInterval(ping, 2500);
+
+  // ---------------- 单指 ----------------
+  function flush(force) {
+    if (pdx === 0 && pdy === 0) return;
+    var now = performance.now();
+    if (!force && now - lastEmit < EMIT_MS) return;
+    var b = base();
+    accX += pdx / b;
+    accY += pdy / b;
+    pdx = 0; pdy = 0;
+    lastEmit = now;
+    seq++;
+    send('D2|' + epoch + '|' + seq + '|' +
+         accX.toFixed(6) + '|' + accY.toFixed(6) + '|' + (now | 0));
+  }
+
+  // ---------------- 双指 ----------------
+  function twoCenter(t) {
+    return {
+      x: (t[0].clientX + t[1].clientX) / 2,
+      y: (t[0].clientY + t[1].clientY) / 2
+    };
+  }
+  function twoDist(t) {
+    var dx = t[0].clientX - t[1].clientX;
+    var dy = t[0].clientY - t[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function beginTwo(e) {
+    mode = 'two';
+    twoDecided = false;
+    twoIsPinch = false;
+    twoStartD = twoDist(e.touches);
+    twoLastD = twoStartD;
+    var c = twoCenter(e.touches);
+    twoLastX = c.x; twoLastY = c.y;
+    twoAccX = 0; twoAccY = 0;
+    twoLastEmit = performance.now();
+  }
+
+  function stepTwo(e) {
+    var t = e.touches;
+    if (t.length < 2) return;
+    var d = twoDist(t);
+    var c = twoCenter(t);
+    var md = Math.abs(d - twoStartD);      // 间距变化量
+    var mv = Math.max(Math.abs(c.x - twoLastX), Math.abs(c.y - twoLastY));
+
+    if (!twoDecided) {
+      // 阈值给宽一点：纯滚动时两指间距也会有十几像素的自然抖动，
+      // 判太松会把"滚一下列表"变成"把页面放大"，这个误触比不灵敏更烦人。
+      if (md > 18 || mv > 7) {
+        twoDecided = true;
+        twoIsPinch = md > 18 && md > mv * 1.4;
+        if (twoIsPinch) {
+          send('P0');
+          // 这里**不要**更新 twoLastD：第一次 PD 必须把"从按下到现在"的整段间距变化
+          // 一起带上。若在此把基准挪到当前间距，起手那十几像素就被吞了，
+          // 手感会变成"捏了没反应，然后猛地放大一下"。
+          // 同时把节流计时往前拨一格，让第一帧立刻发出去，而不是白等 28ms。
+          twoLastEmit = performance.now() - PINCH_MS;
+        } else {
+          send('S0');
+          twoLastEmit = performance.now() - DRAG_MS;
+        }
+      } else {
+        return;
+      }
+    }
+
+    var now = performance.now();
+    if (twoIsPinch) {
+      if (now - twoLastEmit < PINCH_MS) return;
+      if (twoLastD <= 1) { twoLastD = d; return; }
+      var scale = d / twoLastD;
+      // 倍数太接近 1 就别发：平板那边每收到一条都要派发一次手势，白白占队列
+      if (Math.abs(scale - 1) < 0.006) return;
+      var dur = Math.min(80, Math.max(24, Math.round(now - twoLastEmit)));
+      send('PD|' + scale.toFixed(4) + '|' + dur);
+      twoLastD = d;
+      twoLastEmit = now;
+    } else {
+      var stepX = c.x - twoLastX;
+      var stepY = c.y - twoLastY;
+      twoAccX += Math.abs(stepX);
+      twoAccY += Math.abs(stepY);
+      twoLastX = c.x; twoLastY = c.y;
+      if (now - twoLastEmit < DRAG_MS) return;
+      if (Math.abs(stepX) < 2 && Math.abs(stepY) < 2) return;
+      var b = base();
+      var dur2 = Math.min(70, Math.max(24, Math.round(now - twoLastEmit)));
+      send('SD|' + (stepX / b).toFixed(6) + '|' + (stepY / b).toFixed(6) + '|' + dur2);
+      twoLastEmit = now;
+    }
+  }
+
+  function endTwo() {
+    if (mode !== 'two') return;
+    if (twoDecided) send(twoIsPinch ? 'PE' : 'SE');
+    mode = 'idle';
+    twoDecided = false;
+  }
+
+  // ---------------- 光点跟随 ----------------
+  function moveFinger(x, y) {
+    var r = pad.getBoundingClientRect();
+    finger.style.transform = 'translate3d(' + (x - r.left) + 'px,' + (y - r.top) + 'px,0)';
+  }
+
+  function rippleAt(x, y) {
+    var r = pad.getBoundingClientRect();
+    var el = document.createElement('div');
+    el.className = 'ripple';
+    el.style.transform = 'translate3d(' + (x - r.left) + 'px,' + (y - r.top) + 'px,0)';
+    pad.appendChild(el);
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 560);
+  }
+
+  // ---------------- 事件绑定 ----------------
+  pad.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    pad.classList.add('active');
+    dropHint();
+
+    if (e.touches.length >= 2) {
+      flush(true);           // 单指残留的位移先结掉，别丢
+      finger.classList.remove('show');
+      beginTwo(e);
+      return;
+    }
+    if (e.touches.length === 1) {
+      var t = e.touches[0];
+      mode = 'single';
+      downX = lastX = t.clientX;
+      downY = lastY = t.clientY;
+      downT = performance.now();
+      moved = false;
+      moveFinger(t.clientX, t.clientY);
+      finger.classList.add('show');
+      // 每次按下都开一个新世代：平板那边收到新 epoch 会重置累计量和时间轴
+      epoch = Date.now();
+      seq = 0; accX = 0; accY = 0;
+      pdx = 0; pdy = 0;
+      send('DR|' + epoch);
+    }
+  }, { passive: false });
+
+  pad.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    if (mode === 'two' || e.touches.length >= 2) {
+      if (mode !== 'two') {
+        flush(true);      // 单指阶段的位移先结掉，否则从单指变双指时那一小段会丢
+        finger.classList.remove('show');
+        beginTwo(e);
+      }
+      stepTwo(e);
+      return;
+    }
+    if (mode !== 'single' || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    pdx += t.clientX - lastX;
+    pdy += t.clientY - lastY;
+    lastX = t.clientX; lastY = t.clientY;
+    moveFinger(t.clientX, t.clientY);
+    if (Math.hypot(t.clientX - downX, t.clientY - downY) > SLOP) moved = true;
+    flush(false);
+  }, { passive: false });
+
+  pad.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    if (mode === 'two') {
+      endTwo();
+      if (e.touches.length === 1) {
+        // 抬起一根手指、另一根还在：转成单指接着用。
+        // 不做这个衔接的话，剩下那根手指会"死"在屏幕上——平板光标不动，
+        // 用户以为卡了，其实是我们没在听。
+        var t = e.touches[0];
+        mode = 'single';
+        downX = lastX = t.clientX;
+        downY = lastY = t.clientY;
+        downT = performance.now();
+        moved = true;              // 从双指转过来的，不应该再算轻点
+        moveFinger(t.clientX, t.clientY);
+        finger.classList.add('show');
+        epoch = Date.now();
+        seq = 0; accX = 0; accY = 0;
+        pdx = 0; pdy = 0;
+        send('DR|' + epoch);
+      } else {
+        pad.classList.remove('active');
+      }
+      return;
+    }
+    if (mode !== 'single') return;
+    flush(true);
+    var dt = performance.now() - downT;
+    // 位移小、时间短 = 轻点。平板上点在当时的光标位置。
+    if (!moved && dt < TAP_MS) {
+      send('BC');
+      rippleAt(downX, downY);
+    }
+    mode = 'idle';
+    finger.classList.remove('show');
+    pad.classList.remove('active');
+  }, { passive: false });
+
+  pad.addEventListener('touchcancel', function () {
+    if (mode === 'two') endTwo();
+    mode = 'idle';
+    finger.classList.remove('show');
+    pad.classList.remove('active');
+  });
+
+  // iOS 专有：双指会触发页面缩放，必须拦掉，否则捏合手势会把整页放大
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  document.addEventListener('gesturechange', function (e) { e.preventDefault(); });
+  document.addEventListener('gestureend', function (e) { e.preventDefault(); });
+  // 阻止双击缩放
+  document.addEventListener('dblclick', function (e) { e.preventDefault(); });
+
+  // ---------------- 底部按键 ----------------
+  Array.prototype.forEach.call(document.querySelectorAll('.key'), function (b) {
+    b.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      press(b);
+    }, { passive: false });
+    b.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      b.classList.remove('is-down');
+    }, { passive: false });
+    b.addEventListener('touchcancel', function () {
+      b.classList.remove('is-down');
+    });
+    // 桌面浏览器 / 辅助技术走点击
+    b.addEventListener('click', function (e) {
+      e.preventDefault();
+      press(b);
+    });
+  });
+
+  var sentTimer = null;
+  function press(btn) {
+    var cmd = btn.getAttribute('data-cmd');
+    btn.classList.add('is-down');
+    setTimeout(function () { btn.classList.remove('is-down'); }, 120);
+
+    if (!send(cmd)) {
+      showToast('还没连上，等灯变绿再按', 'warn');
+      return;
+    }
+    btn.classList.remove('is-sent');
+    // 强制重排，让同一颗按钮连按也能重播确认环
+    void btn.offsetWidth;
+    btn.classList.add('is-sent');
+    if (sentTimer) clearTimeout(sentTimer);
+    sentTimer = setTimeout(function () { btn.classList.remove('is-sent'); }, 460);
+  }
+
+  // ---------------- 手势说明抽屉 ----------------
+  var lastFocus = null;
+  function openSheet() {
+    lastFocus = document.activeElement;
+    layer.classList.add('open');
+    layer.setAttribute('aria-hidden', 'false');
+    helpBtn.setAttribute('aria-expanded', 'true');
+    setTimeout(function () { sheetClose.focus(); }, 60);
+  }
+  function closeSheet() {
+    layer.classList.remove('open');
+    layer.setAttribute('aria-hidden', 'true');
+    helpBtn.setAttribute('aria-expanded', 'false');
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  helpBtn.addEventListener('click', function () {
+    if (layer.classList.contains('open')) closeSheet(); else openSheet();
+  });
+  sheetClose.addEventListener('click', closeSheet);
+  document.getElementById('sheetBackdrop').addEventListener('click', closeSheet);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && layer.classList.contains('open')) closeSheet();
+  });
+
+  // 切回前台时若已经断了，立刻重连，不用等定时器
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && (!ws || ws.readyState > 1)) {
+      if (retry) { clearTimeout(retry); retry = null; }
+      retryDelay = 800;
+      connect();
+    }
+  });
+
+  connect();
+})();
+</script>
+</body>
+</html>

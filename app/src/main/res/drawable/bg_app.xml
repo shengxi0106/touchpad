@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 全局背景：深蓝黑渐变 + 顶部一层很淡的冷光，避免大面积纯黑显得死板 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#0B1018"
+                android:endColor="#07090D"
+                android:startColor="#111926"
+                android:type="linear" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.5"
+                android:centerY="0.0"
+                android:endColor="#00101822"
+                android:gradientRadius="380dp"
+                android:startColor="#2E1E3B60"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>

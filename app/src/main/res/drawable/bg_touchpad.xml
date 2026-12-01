@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 触摸区：比背景略亮一点点的内嵌面板，靠描边勾勒边界 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:endColor="#0A1017"
+        android:startColor="#121A26" />
+    <corners android:radius="22dp" />
+    <stroke
+        android:width="1dp"
+        android:color="#1F2A38" />
+</shape>

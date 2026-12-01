@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 触摸板轮廓 + 指针，仅作装饰 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+
+    <path
+        android:pathData="M28,10 H68 A18,18 0 0 1 86,28 V68 A18,18 0 0 1 68,86 H28 A18,18 0 0 1 10,68 V28 A18,18 0 0 1 28,10 Z"
+        android:strokeWidth="3.4"
+        android:strokeColor="#2B3B51"
+        android:fillColor="#00000000" />
+
+    <path
+        android:pathData="M40,30 L40,64 L47.5,56.5 L53.5,68 L59.5,65 L53.5,53.5 L64,53.5 Z"
+        android:fillColor="#46628C"
+        android:strokeWidth="1.6"
+        android:strokeColor="#5C7DAE"
+        android:strokeLineJoin="round" />
+</vector>

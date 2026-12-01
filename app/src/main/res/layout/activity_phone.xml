@@ -1,0 +1,584 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_app">
+
+    <!-- ================= 主界面：尽量把高度让给触摸区 ================= -->
+    <LinearLayout
+        android:id="@+id/main_col"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingLeft="14dp"
+        android:paddingTop="10dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="12dp">
+
+        <!--
+            顶栏只回答一个问题：现在通畅吗。
+            具体通道、发送条数、平板版本这些全部下沉到诊断日志（长按顶栏可复制），
+            界面上不再有第二行说明文字。
+        -->
+        <LinearLayout
+            android:id="@+id/status_bar"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_topbar"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="14dp"
+            android:paddingRight="6dp">
+
+            <View
+                android:id="@+id/status_dot"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginRight="8dp"
+                android:background="@drawable/bg_dot" />
+
+            <!-- 延迟数字是这一屏唯一的状态信息 -->
+            <TextView
+                android:id="@+id/tv_latency"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:includeFontPadding="false"
+                android:text="—"
+                android:textColor="@color/text1"
+                android:textSize="19sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_latency_unit"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="2dp"
+                android:includeFontPadding="false"
+                android:text="ms"
+                android:textColor="@color/text3"
+                android:textSize="10sp" />
+
+            <!-- 完整状态文本保留但不显示：长按顶栏复制诊断时要带出去 -->
+            <TextView
+                android:id="@+id/tv_status"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:visibility="gone" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <FrameLayout
+                android:id="@+id/btn_settings"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="面板">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_menu_lines" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/btn_disconnect"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="断开">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_power" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- 只在真出问题时出现（无心跳 / 无障碍没开 / 发不出去），正常时始终 GONE -->
+        <TextView
+            android:id="@+id/tv_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_alert"
+            android:lineSpacingExtra="2dp"
+            android:paddingLeft="12dp"
+            android:paddingTop="7dp"
+            android:paddingRight="12dp"
+            android:paddingBottom="7dp"
+            android:textColor="@color/amberText"
+            android:textSize="11.5sp"
+            android:visibility="gone" />
+
+        <!-- 触摸区：现在基本占满整屏 -->
+        <FrameLayout
+            android:id="@+id/touch_area"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="8dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_touchpad">
+
+            <LinearLayout
+                android:id="@+id/touch_center"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingLeft="26dp"
+                android:paddingRight="26dp">
+
+                <ImageView
+                    android:id="@+id/iv_touch_icon"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:alpha="0.9"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_touchpad" />
+
+                <TextView
+                    android:id="@+id/tv_touch_hint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center"
+                    android:lineSpacingExtra="7dp"
+                    android:text="单指滑动 = 移动光标\n\n轻点 = 点击　长按 = 长按\n按住不放再移动 = 拖拽\n双指平移 = 滚动　双指开合 = 缩放"
+                    android:textColor="@color/text3"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <!-- 主操作键 -->
+        <LinearLayout
+            android:id="@+id/key_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_click"
+                style="@style/KeyPrimary"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_weight="1"
+                android:text="点击"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btn_long"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="长按"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btn_keyboard"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="键盘"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btn_home"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="主页"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btn_back"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="返回"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- ================= 遮罩 ================= -->
+    <View
+        android:id="@+id/panel_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_scrim"
+        android:visibility="gone" />
+
+    <!-- ================= 快捷面板（底部弹出） ================= -->
+    <!-- 用 ScrollView 兜底：屏幕特别矮、或者弹出键盘时，面板内容还能滚 -->
+    <ScrollView
+        android:id="@+id/controls_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_sheet"
+        android:clipToOutline="true"
+        android:elevation="18dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="14dp"
+            android:paddingTop="14dp"
+            android:paddingRight="14dp"
+            android:paddingBottom="14dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/SectionLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="快捷面板" />
+
+            <Button
+                android:id="@+id/btn_panel_close"
+                style="@style/KeyPill"
+                android:layout_width="wrap_content"
+                android:layout_height="30dp"
+                android:text="完成" />
+        </LinearLayout>
+
+        <!-- 音量 / 亮度 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card_dim"
+                android:orientation="vertical"
+                android:paddingLeft="11dp"
+                android:paddingTop="10dp"
+                android:paddingRight="11dp"
+                android:paddingBottom="11dp">
+
+                <TextView
+                    style="@style/SectionLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="音量" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_vol_down"
+                        style="@style/Key"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:text="−"
+                        android:textSize="18sp" />
+
+                    <Button
+                        android:id="@+id/btn_mute"
+                        style="@style/Key"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_weight="1"
+                        android:text="静音"
+                        android:textSize="12sp" />
+
+                    <Button
+                        android:id="@+id/btn_vol_up"
+                        style="@style/Key"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_weight="1"
+                        android:text="+"
+                        android:textSize="18sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card_dim"
+                android:orientation="vertical"
+                android:paddingLeft="11dp"
+                android:paddingTop="10dp"
+                android:paddingRight="11dp"
+                android:paddingBottom="11dp">
+
+                <TextView
+                    style="@style/SectionLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="亮度" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="7dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btn_bri_down"
+                        style="@style/Key"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:text="−"
+                        android:textSize="18sp" />
+
+                    <Button
+                        android:id="@+id/btn_bri_up"
+                        style="@style/Key"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginLeft="6dp"
+                        android:layout_weight="1"
+                        android:text="+"
+                        android:textSize="18sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- 连接参数：面板里没有模式切换了，给个标题，别让 IP 输入框悬在两张卡片下面 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/SectionLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="4dp"
+                android:text="连接平板" />
+
+            <LinearLayout
+                android:id="@+id/row_lan"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/et_ip"
+                    style="@style/Field"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:hint="平板 IP 地址"
+                    android:inputType="text"
+                    android:singleLine="true" />
+
+                <Button
+                    android:id="@+id/btn_scan"
+                    style="@style/Key"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_marginLeft="7dp"
+                    android:paddingLeft="15dp"
+                    android:paddingRight="15dp"
+                    android:text="扫描"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/btn_connect"
+                    style="@style/KeyPrimary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_marginLeft="6dp"
+                    android:paddingLeft="15dp"
+                    android:paddingRight="15dp"
+                    android:text="连接"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="14dp"
+            android:background="@color/stroke" />
+
+        <!-- 光标手感设置入口（原来在顶部） -->
+        <LinearLayout
+            android:id="@+id/btn_more_settings"
+            android:layout_width="match_parent"
+            android:layout_height="50dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_key_flat"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="光标大小 · 手感 · 点击微调"
+                android:textColor="@color/text2"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="›"
+                android:textColor="@color/text4"
+                android:textSize="20sp" />
+        </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- ================= 小键盘（底部弹出） ================= -->
+    <!--
+        不是自绘 QWERTY，而是借手机自己的输入法：中文、表情、语音、剪贴板全都现成，
+        平板只需要跟着"插入/删除"就行。输入框里的内容实时同步过去。
+    -->
+    <LinearLayout
+        android:id="@+id/kb_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginLeft="12dp"
+        android:layout_marginRight="12dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_sheet"
+        android:clipToOutline="true"
+        android:elevation="18dp"
+        android:orientation="vertical"
+        android:paddingLeft="14dp"
+        android:paddingTop="12dp"
+        android:paddingRight="14dp"
+        android:paddingBottom="12dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/SectionLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="键盘输入" />
+
+            <TextView
+                android:id="@+id/tv_kb_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="实时同步到平板"
+                android:textColor="@color/text3"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <EditText
+            android:id="@+id/et_kb"
+            style="@style/Field"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:gravity="top|start"
+            android:hint="在这里打字，平板上正在输入的框会同步显示"
+            android:imeOptions="flagNoExtractUi"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textCapSentences"
+            android:maxLines="4"
+            android:minLines="2"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:textSize="15sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_kb_back"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_weight="1"
+                android:text="⌫"
+                android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/btn_kb_enter"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="回车"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_kb_clear"
+                style="@style/Key"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="清空"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_kb_close"
+                style="@style/KeyPrimary"
+                android:layout_width="0dp"
+                android:layout_height="42dp"
+                android:layout_marginLeft="7dp"
+                android:layout_weight="1"
+                android:text="收起"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
