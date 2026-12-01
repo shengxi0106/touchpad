@@ -18,8 +18,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # 不要加 android-actions/setup-android。
+      # 它默认安装 legacy 的 `tools` 包，而 Google 已把该包从 SDK 仓库下架，
+      # 2026-09 之后在 GitHub 新的 runner 上必然失败：
+      #   Warning: Failed to find package 'tools'
+      #   Error: The process '.../sdkmanager' failed with exit code 1
+      # ubuntu-latest 镜像本身就预装了 Android SDK 并且许可已接受，直接用。
+      - name: Show Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "--- platforms ---"
+          ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+          echo "--- build-tools ---"
+          ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+
+      # 兜底：万一镜像里缺 android-34 / build-tools 34，这里补装。
+      # 许可已接受，AGP 其实也能自动下载；这一步只是让失败原因更早暴露。
+      - name: Ensure SDK 34 components
+        run: |
+          SDKM="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
       - name: Assemble debug
         run: ./gradlew assembleDebug --no-daemon --stacktrace
