@@ -111,10 +111,15 @@ class PadServer {
      * 网页端因此不需要单独维护一套语义，协议和手机端完全同源。
      */
     fun submitFromWeb(line: String) {
+        val tag = line.substringBefore('|')
+        // 网页不是 socket 连接，收包循环里那几个「光标专属」的分支它走不到。
+        // 必须先在这里分一次流，否则 D2/DR 会被当成普通指令丢给无障碍服务，
+        // 而那边只认手势/输入命令，光标就永远不动——表现就是只有 HOME/BACK/VOL 能用。
+        if (routeMotion(line, tag)) return
         receivedCount++
         lastLine = line
         lastLineAt = System.currentTimeMillis()
-        dispatch(line, line.substringBefore('|'))
+        dispatch(line, tag)
     }
 
     // ---------------- TCP ----------------
@@ -191,10 +196,8 @@ class PadServer {
                         peerVersion = line.split('|').getOrNull(1) ?: ""
                         LinkLog.add("tcp", "HELLO 版本=$peerVersion")
                     }
-                    "M" -> applyMove(line)
-                    "D" -> applyDelta(line)
-                    "D2" -> applyDelta2(line)
-                    "DR" -> applyEpoch(line)
+                    // 光标类指令只改本地状态，不需要无障碍；三个入口共用同一条路
+                    "M", "D", "D2", "DR" -> routeMotion(line, tag)
                     else -> {
                         receivedCount++
                         lastLine = line
@@ -258,10 +261,7 @@ class PadServer {
                             replyUdp(socket, from, port, welcomeLine())
                             LinkLog.add("udp", "HELLO 来自 ${from.hostAddress}:$port 版本=$peerVersion")
                         }
-                        "M" -> applyMove(msg)
-                        "D" -> applyDelta(msg)
-                        "D2" -> applyDelta2(msg)
-                        "DR" -> applyEpoch(msg)
+                        "M", "D", "D2", "DR" -> routeMotion(msg, tag)
                         else -> {
                             receivedCount++
                             lastLine = msg
@@ -285,6 +285,22 @@ class PadServer {
         } catch (e: Exception) {
             LinkLog.add("udp", "回复失败：${e.message}")
         }
+    }
+
+    /**
+     * 只影响虚拟光标的指令：绝对坐标(M)、相对增量(D)、带世代增量(D2)、新世代(DR)。
+     *
+     * UDP 收包、TCP 收包、网页版 WebSocket 三条入口都走这里。抽出来是因为网页入口
+     * 不走 socket 收包循环，当初漏了这层，网页版就变成「只有按键能用、光标不动」。
+     *
+     * @return true 表示已消费，不要再交给 [dispatch]。
+     */
+    private fun routeMotion(line: String, tag: String): Boolean = when (tag) {
+        "M" -> { applyMove(line); true }
+        "D" -> { applyDelta(line); true }
+        "D2" -> { applyDelta2(line); true }
+        "DR" -> { applyEpoch(line); true }
+        else -> false
     }
 
     private fun applyMove(line: String) {
@@ -538,7 +554,7 @@ class PadServer {
 
     companion object {
         const val PORT = 8888
-        const val VERSION = "4.12"
+        const val VERSION = "4.13"
 
         /**
          * 时间轴锚点的基准延迟（ms）。

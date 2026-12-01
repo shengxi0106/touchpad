@@ -829,7 +829,7 @@ body::before{
     lastEmit = now;
     seq++;
     send('D2|' + epoch + '|' + seq + '|' +
-         accX.toFixed(6) + '|' + accY.toFixed(6) + '|' + (now | 0));
+         accX.toFixed(6) + '|' + accY.toFixed(6) + '|' + Math.round(now));
   }
 
   // ---------------- 双指 ----------------
