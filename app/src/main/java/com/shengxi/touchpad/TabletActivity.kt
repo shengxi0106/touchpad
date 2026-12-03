@@ -2,11 +2,14 @@ package com.shengxi.touchpad
 
 import android.Manifest
 import android.app.Activity
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -15,7 +18,11 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings as SysSettings
 import android.content.res.ColorStateList
+import android.view.Gravity
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.webkit.WebView
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -30,10 +37,14 @@ class TabletActivity : Activity() {
     private lateinit var stateDot: View
     private lateinit var tvKvIp: TextView
     private lateinit var tvKvWeb: TextView
+    private lateinit var btnCopyWeb: Button
+    private lateinit var btnQrWeb: Button
     private lateinit var tvKvLink: TextView
     private lateinit var tvDetail: TextView
     private lateinit var tvDetailToggle: TextView
     private var detailOpen = false
+    /** 「复制」按钮恢复原文字的那个延时任务，连点时要先撤掉上一条。 */
+    private var copyReset: Runnable? = null
     private val handler = Handler(Looper.getMainLooper())
     private var server: PadServer? = null
     private var lastStatus = "未启动"
@@ -54,6 +65,10 @@ class TabletActivity : Activity() {
         stateDot = findViewById(R.id.state_dot)
         tvKvIp = findViewById(R.id.tv_kv_ip)
         tvKvWeb = findViewById(R.id.tv_kv_web)
+        btnCopyWeb = findViewById(R.id.btn_copy_web)
+        btnCopyWeb.setOnClickListener { copyWebUrl() }
+        btnQrWeb = findViewById(R.id.btn_qr_web)
+        btnQrWeb.setOnClickListener { showQrDialog() }
         tvKvLink = findViewById(R.id.tv_kv_link)
         tvDetail = findViewById(R.id.tv_detail)
         tvDetailToggle = findViewById(R.id.tv_detail_toggle)
@@ -298,9 +313,14 @@ class TabletActivity : Activity() {
 
             // ---- 三行关键信息：手机要填的、iPhone 要打开的、手机连没连上 ----
             if (tvKvIp.text != ip) tvKvIp.text = ip
-            val webShort = if (PadWeb.isRunning()) "http://$ip:${PadWeb.PORT}" else "未启动"
+            val webRunning = PadWeb.isRunning()
+            val webShort = if (webRunning) "http://$ip:${PadWeb.PORT}" else "未启动"
             if (tvKvWeb.text != webShort) tvKvWeb.text = webShort
-            tvKvWeb.setTextColor(if (PadWeb.isRunning()) ACCENT else WARN)
+            tvKvWeb.setTextColor(if (webRunning) ACCENT else WARN)
+            // 没启动时把「复制」压暗，但**不禁用**：点得动、点了会告诉你为什么不行。
+            // 一个按不动的按钮只会让人反复按；一句解释才让人知道该去看诊断。
+            // 只改明暗、不改文字——文字可能正显示着「已复制」。
+            btnCopyWeb.alpha = if (webRunning) 1f else 0.45f
             val linkShort = when {
                 phoneOn -> "已连接 · 局域网"
                 else -> "等待手机连接"
@@ -330,6 +350,96 @@ class TabletActivity : Activity() {
             if (tvDetail.text != detailText) tvDetail.text = detailText
         } catch (_: Exception) {
         }
+    }
+
+    /**
+     * 网页版地址；读不到就返回 null，并把原因提示给用户。
+     *
+     * 复制和扫码两个入口都要这一步，抽出来免得校验各写一遍、日后改漏一处。
+     * localIp 找不到时会返回「未知」「未连网」这类说明文字，不能把它当地址发出去。
+     */
+    private fun webUrlOrNull(): String? {
+        if (!PadWeb.isRunning()) {
+            Toast.makeText(this, "网页触控板还没启动，先看下面的诊断", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        val ip = localIp()
+        if (ip.count { it == '.' } != 3 || !ip.all { it.isDigit() || it == '.' }) {
+            Toast.makeText(this, "没读到本机 IP（$ip），先确认 Wi-Fi 连着", Toast.LENGTH_LONG).show()
+            return null
+        }
+        return "http://$ip:${PadWeb.PORT}"
+    }
+
+    /**
+     * 扫码连接：把网页版地址画成二维码，手机扫一下直接进触控板。
+     *
+     * 二维码是本机算出来的（assets/qr.html 自带编码器，不联网、不引第三方库），
+     * 交给 WebView 渲染是因为画布画格子比在原生里拼 Bitmap 更省事，
+     * 也更容易保证每个格子是硬边——放大后不会糊成一团。
+     * 点卡片外面或按返回键关闭。
+     */
+    private fun showQrDialog() {
+        val url = webUrlOrNull() ?: return
+        val html = try {
+            assets.open("qr.html").bufferedReader().use { it.readText() }
+                .replace("__QR_URL__", url.replace("\\", "\\\\").replace("\"", "\\\""))
+        } catch (e: Exception) {
+            Toast.makeText(this, "读不到二维码页面：${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val web = WebView(this)
+        web.setBackgroundColor(Color.TRANSPARENT)
+        web.settings.javaScriptEnabled = true
+        web.settings.allowFileAccess = false
+        web.settings.setSupportZoom(false)
+        web.settings.builtInZoomControls = false
+        web.isVerticalScrollBarEnabled = false
+        web.isHorizontalScrollBarEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+
+        val dlg = Dialog(this)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dlg.setContentView(web)
+
+        val dm = resources.displayMetrics
+        // 卡片本身约 340dp 宽，窗口给到 384dp；小屏就按屏宽收，别让码被裁掉
+        val w = minOf((dm.density * 384).toInt(), (dm.widthPixels * 0.94f).toInt())
+        val h = minOf((dm.density * 462).toInt(), (dm.heightPixels * 0.94f).toInt())
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.CENTER)
+        }
+        dlg.setOnDismissListener { web.destroy() }
+        dlg.show()
+        // show 之后窗口才会真正应用尺寸，这里再定一次，避免被默认尺寸覆盖
+        dlg.window?.setLayout(w, h)
+    }
+
+    /**
+     * 复制网页触控板地址。
+     *
+     * 这个地址的用途是"在另一台设备上打开"：在这一台看见、在另一台上输进去。
+     * 手抄一条 IP:端口 是最容易出错的一步（0/o、1/l 分不清，少一位就连不上），
+     * 所以给一个按一下就拿走的入口。
+     */
+    private fun copyWebUrl() {
+        val url = webUrlOrNull() ?: return
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("touchpad-web", url))
+        } catch (e: Exception) {
+            Toast.makeText(this, "复制失败：${e.message}", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "已复制 $url", Toast.LENGTH_SHORT).show()
+        // 按钮短暂变成「已复制」：Toast 会被别的提示盖掉，按钮自己的变化更可靠
+        btnCopyWeb.text = "已复制"
+        copyReset?.let { handler.removeCallbacks(it) }
+        val reset = Runnable { btnCopyWeb.text = "复制" }
+        copyReset = reset
+        handler.postDelayed(reset, 1200)
     }
 
     private fun copyDiag() {
@@ -369,6 +479,7 @@ class TabletActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(refresh)
+        copyReset?.let { handler.removeCallbacks(it) }
         RuntimeBus.statusListener = null
         super.onDestroy()
     }

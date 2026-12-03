@@ -31,6 +31,18 @@ object RuntimeBus {
     @Volatile var tapPulseY = 0f
     @Volatile var tapPulseAt = 0L
 
+    /**
+     * 按住（长按拖拽）的开始时刻，0 表示当前没在按住。
+     *
+     * 光标层靠它画蓄力环：进度 = （现在 − 这个值）/ 静默窗口。
+     * 只传时间戳不传进度，是因为"进度"本来就是本地时钟算出来的东西——
+     * 每帧由收包端更新反而会引入网络抖动，环就会和手指节奏错开。
+     */
+    @Volatile var holdStartedAt = 0L
+
+    /** 静默窗口结束的时刻。过了这一刻，拖动才真的会作用到屏幕上。 */
+    @Volatile var holdReadyAt = 0L
+
     /** 悬浮窗光标是否真的显示出来了。 */
     @Volatile var overlayReady = false
 
@@ -55,4 +67,14 @@ object RuntimeBus {
     fun status(text: String) {
         statusListener?.invoke(text)
     }
+
+    /**
+     * 按住后必须静默的时长（ms）。
+     *
+     * 安卓系统要按满 ViewConfiguration.getLongPressTimeout()（500ms）才认长按，
+     * 早于它移动会被判成滑动，长按直接取消——拖拽还没开始就结束了。
+     * 控制端画环、被控端丢弃位移，两边必须用同一个数，所以放在这里，
+     * 不允许各自再写一份常量。
+     */
+    const val HOLD_SETTLE_MS = 520L
 }

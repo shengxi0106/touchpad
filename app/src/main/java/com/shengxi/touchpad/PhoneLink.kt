@@ -2,7 +2,6 @@ package com.shengxi.touchpad
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemClock
@@ -145,32 +144,28 @@ class PhoneLink(private val context: Context) {
     }
 
     private fun tryUdp(ip: String, g: Int): Boolean {
+        val target = try {
+            InetAddress.getByName(ip)
+        } catch (e: Exception) {
+            LinkLog.add("udp", "解析地址失败：${e.message}")
+            return false
+        }
         val socket = try {
             DatagramSocket()
         } catch (e: Exception) {
             LinkLog.add("udp", "创建 socket 失败：${e.message}")
             return false
         }
-        val wifi = findWifiNetwork()
-        if (wifi != null) {
-            try {
-                wifi.bindSocket(socket)
-                boundToWifi = true
-            } catch (_: Exception) {
-            }
-        }
+        // 只有目标与某块网卡同网段时才钉到那块网卡。以前是"只要是 Wi-Fi 就绑"，
+        // 手机开热点、同时又连着别的 Wi-Fi 时，包会从错的网卡出去，直接连不上。
+        boundToWifi = LanRoute.bind(context, socket, target)
         socket.soTimeout = 400
-        val target = try {
-            InetAddress.getByName(ip)
-        } catch (e: Exception) {
-            LinkLog.add("udp", "解析地址失败：${e.message}")
-            socket.close()
-            return false
-        }
         val port = PadServer.PORT
         val hello = "HELLO|${PadServer.VERSION}|${Build.MODEL}"
         var welcome: String? = null
-        for (i in 0 until 3) {
+        // 5 次而不是 3 次：刚连上热点/WiFi 时第一两个包常常死在 ARP 解析上
+        // （目标 MAC 还没问到，内核直接把包丢掉），多发两次就过去了。
+        for (i in 0 until 5) {
             sendUdpRaw(socket, target, port, hello)
             val buf = ByteArray(512)
             val packet = DatagramPacket(buf, buf.size)
@@ -186,7 +181,7 @@ class PhoneLink(private val context: Context) {
         }
         if (welcome == null) {
             socket.close()
-            LinkLog.add("udp", "3 次 HELLO 都无回应")
+            LinkLog.add("udp", "5 次 HELLO 都无回应")
             return false
         }
         applyWelcome(welcome)
@@ -403,20 +398,6 @@ class PhoneLink(private val context: Context) {
         }
         udp = null
         udpTarget = null
-    }
-
-    private fun findWifiNetwork(): Network? {
-        return try {
-            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-            @Suppress("DEPRECATION")
-            cm.allNetworks.firstOrNull { n ->
-                val caps = cm.getNetworkCapabilities(n) ?: return@firstOrNull false
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                        !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            }
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun detectVpn(): Boolean {

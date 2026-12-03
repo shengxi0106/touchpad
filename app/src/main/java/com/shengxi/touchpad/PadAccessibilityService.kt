@@ -321,8 +321,11 @@ class PadAccessibilityService : AccessibilityService() {
         // 续接连续失败就不硬试了，改成一帧帧重新按下：仍然跟手，只是少了那股连续劲
         val canContinue = dragFails < 4
 
-        // 时长略大于手机的采样间隔：保证下一块到达时上一块还在走，才能续上
-        val dur = (ms * 13L / 10L).coerceIn(30L, 96L)
+        // 时长必须贴着手机的采样间隔，不能为了"多留余量"放大。
+        // 放大 30% 看着能盖住网络抖动，实际是让手势在系统里排队：
+        // 每段多走 30%，几十段之后内容就落后手指好几秒，越滑越飘。
+        // 宁可晚到那一次断开重按（位置连续，肉眼几乎看不出），也不能积压。
+        val dur = ms.coerceIn(14L, 70L)
         val ex = (dragX + dxRatio * w).coerceIn(2f, w - 2f)
         val ey = (dragY + dyRatio * h).coerceIn(2f, h - 2f)
         // 已经顶到屏幕边缘：这一块没有有效位移，直接丢掉但保持"手指还按着"
@@ -437,6 +440,10 @@ class PadAccessibilityService : AccessibilityService() {
         holdStartAt = SystemClock.uptimeMillis()
         holdEndAt = holdStartAt + HOLD_SEG_MS
         holdFails = 0
+        // 通知光标层开始画蓄力环。时间戳一写，环的进度就由本地时钟推着走，
+        // 不需要每帧再发一次进度（那样会被网络抖动带跑）。
+        RuntimeBus.holdStartedAt = holdStartAt
+        RuntimeBus.holdReadyAt = holdStartAt + HOLD_SETTLE_MS
         main.removeCallbacks(holdTicker)
         main.postDelayed(holdTicker, HOLD_TICK_MS)
     }
@@ -548,6 +555,9 @@ class PadAccessibilityService : AccessibilityService() {
         val prev = holdStroke
         holdAlive = false
         holdStroke = null
+        // 环必须跟着手指一起消失，否则松手之后还会留一圈在那儿转
+        RuntimeBus.holdStartedAt = 0L
+        RuntimeBus.holdReadyAt = 0L
         main.removeCallbacks(holdTicker)
         if (prev == null) return
         val path = Path().apply {
@@ -832,11 +842,10 @@ class PadAccessibilityService : AccessibilityService() {
          */
         private const val HOLD_MIN_MS = 620L
         /**
-         * 进入长按后的静默窗口：这段时间内收到的拖动位移一律丢掉。
-         * 系统 ViewConfiguration.getLongPressTimeout() 是 500ms，早于它移动会被判成滑动，
-         * 长按直接取消——拖拽还没开始就结束了。
+         * 静默窗口现在放在 [RuntimeBus.HOLD_SETTLE_MS]：控制端要按同一个时长画蓄力环，
+         * 两边各写一份迟早会走偏（环走满了却还拖不动），所以只留一个定义。
          */
-        private const val HOLD_SETTLE_MS = 520L
+        private val HOLD_SETTLE_MS = RuntimeBus.HOLD_SETTLE_MS
         /** 原地待命时的微动幅度（px），正负交替抵掉累计漂移。 */
         private const val HOLD_NUDGE = 0.4f
         /** 缩放每段手势的时长。比按住略长，缩放对连续性更敏感、对延迟不敏感。 */

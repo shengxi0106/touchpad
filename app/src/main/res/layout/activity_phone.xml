@@ -86,6 +86,31 @@
                     android:src="@drawable/ic_menu_lines" />
             </FrameLayout>
 
+            <!--
+                蓝牙模式：把手机冒充成一只蓝牙鼠标/键盘，直接控制 iPad 这类
+                装不了我们 App 的设备。点一下选设备，再点一下断开。
+                文字用 BT 而不是图标：34dp 的圆里放蓝牙符号会糊成一团。
+            -->
+            <FrameLayout
+                android:id="@+id/btn_bt"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/bg_icon_circle"
+                android:contentDescription="蓝牙">
+
+                <TextView
+                    android:id="@+id/tv_bt"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:includeFontPadding="false"
+                    android:text="BT"
+                    android:textColor="@color/text2"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
             <FrameLayout
                 android:id="@+id/btn_disconnect"
                 android:layout_width="34dp"

@@ -107,6 +107,24 @@ class SettingsActivity : Activity() {
             LinkLog.add("settings", if (checked) "双指滑动改为实时跟随" else "双指滑动改为抬手后滑一次")
         }
 
+        val swNatural = findViewById<Switch>(R.id.sw_natural_scroll)
+        swNatural.isChecked = Settings.naturalScroll
+        swNatural.setOnCheckedChangeListener { _, checked ->
+            Settings.setNaturalScroll(this, checked)
+            LinkLog.add(
+                "settings",
+                if (checked) "双指方向：自然滚动（内容跟着手指走）"
+                else "双指方向：传统滚轮（内容反向走）"
+            )
+        }
+
+        val swRing = findViewById<Switch>(R.id.sw_hold_ring)
+        swRing.isChecked = Settings.showHoldRing
+        swRing.setOnCheckedChangeListener { _, checked ->
+            Settings.setShowHoldRing(this, checked)
+            LinkLog.add("settings", if (checked) "已显示长按蓄力环" else "已隐藏长按蓄力环")
+        }
+
         findViewById<Button>(R.id.btn_reset).setOnClickListener {
             Settings.reset(this)
             applyValues(
@@ -120,6 +138,8 @@ class SettingsActivity : Activity() {
             )
             swMark.isChecked = Settings.showTapMark
             swLive.isChecked = Settings.liveDrag
+            swRing.isChecked = Settings.showHoldRing
+            swNatural.isChecked = Settings.naturalScroll
             LinkLog.add("settings", "已恢复默认参数")
         }
     }

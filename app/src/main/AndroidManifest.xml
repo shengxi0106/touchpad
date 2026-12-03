@@ -13,6 +13,34 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!--
+        蓝牙键鼠（HID 外设）模式。
+        Android 11 及以下用旧的 BLUETOOTH / BLUETOOTH_ADMIN；
+        Android 12 起合并成 BLUETOOTH_CONNECT 运行时权限，不申请连设备名都读不到。
+        这些权限只在手机端用，平板端不需要。
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- 需要对外通告本机 HID 服务，Android 12 起扫到自己也需要 SCAN 权限 -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <!--
+        关键：让手机"可被发现"。
+        只注册 HID 服务是不够的 —— 注册只代表"我具备键鼠能力"，蓝牙默认处于
+        "可连接但不可被发现"状态，对面（iPad/平板）去搜索时列表里根本不会出现
+        这台手机。必须有这个权限才能把设备切成 discoverable。
+        Android 12(S) 起从 BLUETOOTH_ADMIN 里拆出来的独立权限。
+    -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+
     <!-- 调屏幕亮度需要；这是特殊权限，要在系统设置里由用户手动授权 -->
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
@@ -20,6 +48,14 @@
 
     <uses-feature
         android:name="android.hardware.wifi"
+        android:required="false" />
+
+    <!-- 蓝牙不是必需：没有蓝牙的手机照样能用局域网模式 -->
+    <uses-feature
+        android:name="android.hardware.bluetooth"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
         android:required="false" />
 
     <application
@@ -82,6 +118,16 @@
 
         <service
             android:name=".CursorOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!--
+            蓝牙键鼠的保活服务。
+            它不发蓝牙报文，唯一职责是让进程别被系统回收 —— 手机放一边、界面退到
+            后台是正常用法，没有它就会出现"一退出界面鼠标就断、还弹注册被收回"。
+        -->
+        <service
+            android:name=".BtMouseService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
     </application>

@@ -1,11 +1,20 @@
 package com.shengxi.touchpad
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -27,7 +36,36 @@ import kotlin.math.min
  * 只接受增量，位置完全由历史滑动累积，这才是手感对的原因。
  */
 class TouchPadView(context: Context) : View(context) {
+    companion object {
+        private const val EDGE_BASE = 0.07f   // 摸着的时候四条边都有的底噪
+        private const val EDGE_PEAK = 0.34f   // 最近那条边的上限，再高就刺眼
+    }
+
     var onEvent: ((String) -> Unit)? = null
+
+    /**
+     * 强制"实时跟随"式双指（蓝牙模式用）。
+     *
+     * 「实时跟随」这个设置是给局域网调的：关掉它，双指就变成"抬手后滑一次"，
+     * 平板那边反而更像原生的 fling。但蓝牙链路没有 fling，只有滚轮，
+     * 关掉它就意味着滑的时候完全没反应、一抬手滚一大段 —— 所以蓝牙模式下无视
+     * 这个设置，永远一帧一帧地发。
+     */
+    var forceLive = false
+
+    // ---------------- 四边灯带 ----------------
+    // 上下左右各一条贴在边上、往里很快衰减的光带。手离哪条边近，哪条就亮；
+    // 越贴边越亮，待在中间时四条边只剩一点轮廓光。和网页版是同一套亮度曲线。
+    //
+    // 实现：四条边的渐变都是**静态** shader，每帧只改 paint.alpha（亮度），
+    // 手指怎么动都不重建 shader，也不做逐像素运算。
+    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edgeShaders = arrayOfNulls<LinearGradient>(4)   // 上 下 左 右
+    private var edgeBand = 0f
+    private val edgeLevel = floatArrayOf(0f, 0f, 0f, 0f)        // 0..1，各自贴边程度
+    private var edgeFade = 0f                                   // 按下淡入 / 抬手淡出
+    private var edgeAnim: ValueAnimator? = null
+    private val edgeClip = Path()
 
     private var candidate = false
     private var longFired = false
@@ -149,6 +187,90 @@ class TouchPadView(context: Context) : View(context) {
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val short = min(w, h).toFloat()
+        if (short <= 0f) return
+        // 灯带厚度和网页版一致：短边的 34%，不是整块铺开
+        edgeBand = short * 0.34f
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        // 边上最亮，往里 9% 还很亮、32% 基本没了；alpha 只表示形状，亮度全靠 paint.alpha
+        val colors = intArrayOf(
+            Color.argb(242, 150, 170, 255),
+            Color.argb(97, 150, 170, 255),
+            Color.argb(28, 150, 170, 255),
+            Color.TRANSPARENT
+        )
+        val stops = floatArrayOf(0f, 0.09f, 0.32f, 1f)
+        edgeShaders[0] = LinearGradient(0f, 0f, 0f, edgeBand, colors, stops, Shader.TileMode.CLAMP)
+        edgeShaders[1] = LinearGradient(0f, hf, 0f, hf - edgeBand, colors, stops, Shader.TileMode.CLAMP)
+        edgeShaders[2] = LinearGradient(0f, 0f, edgeBand, 0f, colors, stops, Shader.TileMode.CLAMP)
+        edgeShaders[3] = LinearGradient(wf, 0f, wf - edgeBand, 0f, colors, stops, Shader.TileMode.CLAMP)
+        // 和 bg_touchpad 的 22dp 圆角对齐，否则四角会糊出直角
+        val r = resources.displayMetrics.density * 22f
+        edgeClip.reset()
+        edgeClip.addRoundRect(RectF(0f, 0f, wf, hf), r, r, Path.Direction.CW)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (edgeFade <= 0.004f || edgeBand <= 0f) return
+        val save = canvas.save()
+        canvas.clipPath(edgeClip)
+        for (i in 0 until 4) {
+            val shader = edgeShaders[i] ?: continue
+            val level = EDGE_BASE + (EDGE_PEAK - EDGE_BASE) * edgeLevel[i]
+            edgePaint.shader = shader
+            edgePaint.alpha = (255f * level * edgeFade).toInt().coerceIn(0, 255)
+            when (i) {
+                0 -> canvas.drawRect(0f, 0f, width.toFloat(), edgeBand, edgePaint)
+                1 -> canvas.drawRect(0f, height - edgeBand, width.toFloat(), height.toFloat(), edgePaint)
+                2 -> canvas.drawRect(0f, 0f, edgeBand, height.toFloat(), edgePaint)
+                else -> canvas.drawRect(width - edgeBand, 0f, width.toFloat(), height.toFloat(), edgePaint)
+            }
+        }
+        canvas.restoreToCount(save)
+    }
+
+    /**
+     * 按手指位置算四条边各自的亮度。
+     *
+     * 到某条边的距离 / (短边 × 0.62) 归一到 0..1，再取 1.8 次方：
+     * 中段几乎不动，越靠近那条边涨得越快 —— 手感是"往上一压，上边慢慢亮起来"。
+     */
+    private fun aimEdges(x: Float, y: Float) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val ref = min(w, h) * 0.62f
+        edgeLevel[0] = edgeGain(y, ref)
+        edgeLevel[1] = edgeGain(h - y, ref)
+        edgeLevel[2] = edgeGain(x, ref)
+        edgeLevel[3] = edgeGain(w - x, ref)
+        invalidate()
+    }
+
+    private fun edgeGain(d: Float, ref: Float): Float {
+        val t = (1f - (d / ref).coerceIn(0f, 1f)).coerceAtLeast(0f)
+        return Math.pow(t.toDouble(), 1.8).toFloat()
+    }
+
+    private fun fadeEdges(target: Float) {
+        edgeAnim?.cancel()
+        val from = edgeFade
+        if (from == target) return
+        edgeAnim = ValueAnimator.ofFloat(from, target).apply {
+            duration = if (target > from) 170L else 230L
+            interpolator = DecelerateInterpolator()
+            addUpdateListener {
+                edgeFade = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -168,6 +290,8 @@ class TouchPadView(context: Context) : View(context) {
                 seq = 0
                 accX = 0f
                 accY = 0f
+                // 节流基准也要归零：否则上一段手势末尾的时间戳会把新世代的头一包吃掉
+                lastEmitAt = 0L
                 send("DR|$epoch")
                 liveDrag = false
                 dragChunks = 0
@@ -178,6 +302,8 @@ class TouchPadView(context: Context) : View(context) {
                 lastX = event.x
                 lastY = event.y
                 downTime = SystemClock.uptimeMillis()
+                aimEdges(event.x, event.y)
+                fadeEdges(1f)
                 handler.postDelayed(longPress, Settings.longPressMs.toLong())
             }
 
@@ -209,6 +335,12 @@ class TouchPadView(context: Context) : View(context) {
                     pinchBaseDist = fingerSpread(event)
                     pinchLastDist = pinchBaseDist
                     twoStartAt = event.eventTime
+                    if (event.pointerCount >= 2) {
+                        aimEdges(
+                            pointerCenterX(event, 2),
+                            pointerCenterY(event, 2)
+                        )
+                    }
                     twoLastX = pointerCenterX(event, 2)
                     twoLastY = pointerCenterY(event, 2)
                 }
@@ -218,6 +350,7 @@ class TouchPadView(context: Context) : View(context) {
                 if (twoFinger && event.pointerCount >= 2) {
                     val cx = pointerCenterX(event, 2)
                     val cy = pointerCenterY(event, 2)
+                    aimEdges(cx, cy)
                     val dx = cx - twoLastX
                     val dy = cy - twoLastY
                     twoLastX = cx
@@ -269,6 +402,7 @@ class TouchPadView(context: Context) : View(context) {
                 }
                 if (ignoreUntilUp) return true
                 if (event.pointerCount > 1) return true
+                aimEdges(event.x, event.y)
                 // 长按已触发：之后的位移属于"按住拖"，不许再拿去挪光标
                 if (longFired) {
                     val mx = event.x - lastX
@@ -288,6 +422,21 @@ class TouchPadView(context: Context) : View(context) {
                     candidate = false
                     handler.removeCallbacks(longPress)
                 }
+                // Android 会把一帧内的多个触摸采样点批量塞进 MotionEvent 的 history。
+                // 只取 event.x 等于每帧只发出一个点，快速滑动时的运动曲线被抹平了；
+                // 逐点补发、时间戳用事件自己的，平板端插值才能还原真实速度。
+                val hn = event.historySize
+                if (hn > 0) {
+                    for (i in 0 until hn) {
+                        val hx = event.getHistoricalX(i)
+                        val hy = event.getHistoricalY(i)
+                        pendingDx += hx - lastX
+                        pendingDy += hy - lastY
+                        lastX = hx
+                        lastY = hy
+                        if (!candidate) emitDelta(false, event.getHistoricalEventTime(i))
+                    }
+                }
                 // 相对移动：只发"这一帧挪了多少"，平板在光标当前位置上累加
                 pendingDx += event.x - lastX
                 pendingDy += event.y - lastY
@@ -295,7 +444,7 @@ class TouchPadView(context: Context) : View(context) {
                 lastY = event.y
                 // 还没确定是滑动（可能只是点击时手抖）就先攒着不发，
                 // 否则轻点会让光标自己挪几像素，点击落点就跟着偏
-                if (!candidate) emitDelta(false)
+                if (!candidate) emitDelta(false, event.eventTime)
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
@@ -312,6 +461,7 @@ class TouchPadView(context: Context) : View(context) {
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPress)
+                fadeEdges(0f)
                 if (twoFinger) {
                     if (twoMode == 2) flushPinch() else flushSwipe()
                 }
@@ -345,17 +495,13 @@ class TouchPadView(context: Context) : View(context) {
     /**
      * 发送移动。每包带的是"本次按下累计走了多少"（绝对值），不是增量。
      *
-     * 节流只用来防止异常高频的事件风暴，正常 120Hz 触摸（帧距 8.3ms）
-     * 是每帧都能发出去的 —— 平板那边收到的目标位置是连续等距的，
-     * 光标才滑得匀。以前卡在 12ms，120Hz 屏上会变成 8.3/16.6ms 交替到包，
-     * 每包大小忽大忽小，画出来就是一顿一顿。
-     *
-     * 就算真被节流跳过一包也不丢位移：下一包带的是累计值，差额自然补上。
+     * 节流只用来防止异常高频的事件风暴。@param at 用触摸事件自己的时刻，
+     * 而不是"发送这一刻"——两者差的就是事件投递延迟，把它算进时间轴会让
+     * 快速滑动被画慢、急停被画多走一段。
      */
-    private fun emitDelta(force: Boolean) {
+    private fun emitDelta(force: Boolean, at: Long = SystemClock.uptimeMillis()) {
         if (pendingDx == 0f && pendingDy == 0f) return
-        val now = SystemClock.uptimeMillis()
-        if (!force && now - lastEmitAt < 8) return
+        if (!force && at - lastEmitAt < 8) return
         val w = refW
         val h = height.coerceAtLeast(1)
         // 归一化到触摸区"短边"（竖屏=宽、横屏=高），再乘设置里的速度倍数
@@ -365,12 +511,12 @@ class TouchPadView(context: Context) : View(context) {
         accY += pendingDy * gain / h
         pendingDx = 0f
         pendingDy = 0f
-        lastEmitAt = now
+        lastEmitAt = at
         seq++
         // 末尾带上发送时刻：平板端靠它重建时间轴，把"到一包走一格"摊成匀速。
         // 只在包上带时刻才可能做对——用到达时刻不行，包被 WiFi 攒一下，
         // 到达间隔就失真了，照着插值反而会把速度画错。
-        send("D2|$epoch|$seq|${fmt(accX)}|${fmt(accY)}|$now")
+        send("D2|$epoch|$seq|${fmt(accX)}|${fmt(accY)}|$at")
     }
 
     /**
@@ -380,7 +526,7 @@ class TouchPadView(context: Context) : View(context) {
      * 松手时系统还能按最后那一段的速度补一段惯性滚动——这才是顺的手感。
      */
     private fun emitDrag(force: Boolean) {
-        if (!Settings.liveDrag) return
+        if (!Settings.liveDrag && !forceLive) return
         val now = SystemClock.uptimeMillis()
         if (!liveDrag) {
             // 起手门槛：位移太小当作双指误触，不发
@@ -390,14 +536,18 @@ class TouchPadView(context: Context) : View(context) {
             lastDragEmitAt = now - 40L // 让第一块马上发出去
         }
         val elapsed = now - lastDragEmitAt
-        if (!force) {
-            if (elapsed < 34) return
-            if (abs(chunkDx) < 2f && abs(chunkDy) < 2f) return
-        }
-        if (abs(chunkDx) < 0.5f && abs(chunkDy) < 0.5f) return
+        // 每帧都发（约 16.7ms 一包），不再压到 34ms。
+        // 平板那边是靠"上一段手势还没走完就续接下一段"来维持一根手指按住不放的，
+        // 包里得越密，续接窗口就越大，断裂重按的次数越少 —— 顿挫主要就是从断裂来的。
+        if (!force && elapsed < 16) return
+        if (abs(chunkDx) < 0.8f && abs(chunkDy) < 0.8f) return
         val w = refW
         val h = height.coerceAtLeast(1)
-        val dur = elapsed.coerceIn(24L, 70L)
+        // 时长必须贴着真实采样间隔，不能放大。
+        // 放大会让平板那边的手势队列越排越长：每包多走一点点，几十包之后
+        // 内容就落后手指半秒，越滑越飘。宁可在包晚到时断一次（位置连续、看不出来），
+        // 也不能让队列积压。
+        val dur = elapsed.coerceIn(14L, 70L)
         val cmd = if (dragChunks == 0) "S0" else "SD"
         send("$cmd|${fmt(chunkDx / w)}|${fmt(chunkDy / h)}|$dur")
         dragChunks++
@@ -408,7 +558,7 @@ class TouchPadView(context: Context) : View(context) {
 
     /** 双指结束：实时跟随中就把最后一块补上再松手；否则退回"抬手滑一次"。 */
     private fun flushSwipe() {
-        if (Settings.liveDrag) {
+        if (Settings.liveDrag || forceLive) {
             emitDrag(true)
             if (liveDrag) {
                 send("SE")

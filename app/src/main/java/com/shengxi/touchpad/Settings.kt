@@ -23,6 +23,8 @@ object Settings {
     private const val KEY_SHOW_TAP_MARK = "show_tap_mark"
     private const val KEY_LIVE_DRAG = "live_drag"
     private const val KEY_CURSOR_HIDE = "cursor_hide_ms"
+    private const val KEY_SHOW_HOLD_RING = "show_hold_ring"
+    private const val KEY_NATURAL_SCROLL = "natural_scroll"
 
     // 默认值
     const val DEF_CURSOR_DP = 27
@@ -93,6 +95,27 @@ object Settings {
     @Volatile var cursorHideMs = DEF_CURSOR_HIDE_MS
         private set
 
+    /**
+     * 长按蓄力环：按住时光标外画一圈进度，走满表示"现在可以拖了"。
+     *
+     * 它只是提示，关掉之后长按拖拽照常能用（控制端该等的时间照等）。
+     * 有人喜欢这个反馈，有人嫌它挡着看内容，所以留成开关，默认开着——
+     * 没有它的话，"按住之后到底能不能拖"完全看不出来，只能靠试。
+     */
+    @Volatile var showHoldRing = true
+        private set
+
+    /**
+     * 双指滚动的方向（只影响蓝牙模式）。
+     *
+     * true = 自然滚动：手指往下滑，内容跟着往下走，和局域网模式、iPad 触摸板一致。
+     * false = 传统滚轮：手指往下滑，内容往上走（旧版蓝牙的行为）。
+     *
+     * 默认 true，因为局域网模式一直是对的——蓝牙既然能和它不一样，就是蓝牙这边反了。
+     */
+    @Volatile var naturalScroll = true
+        private set
+
     fun load(ctx: Context) {
         val sp = prefs(ctx)
         cursorDp = sp.getInt(KEY_CURSOR_DP, DEF_CURSOR_DP)
@@ -109,6 +132,8 @@ object Settings {
         liveDrag = sp.getBoolean(KEY_LIVE_DRAG, true)
         cursorHideMs = sp.getInt(KEY_CURSOR_HIDE, DEF_CURSOR_HIDE_MS)
             .coerceIn(MIN_CURSOR_HIDE_MS, MAX_CURSOR_HIDE_MS)
+        showHoldRing = sp.getBoolean(KEY_SHOW_HOLD_RING, true)
+        naturalScroll = sp.getBoolean(KEY_NATURAL_SCROLL, true)
     }
 
     fun setCursorDp(ctx: Context, value: Int) {
@@ -161,6 +186,16 @@ object Settings {
         val v = value.coerceIn(MIN_CURSOR_HIDE_MS, MAX_CURSOR_HIDE_MS)
         cursorHideMs = v
         prefs(ctx).edit().putInt(KEY_CURSOR_HIDE, v).apply()
+    }
+
+    fun setShowHoldRing(ctx: Context, value: Boolean) {
+        showHoldRing = value
+        prefs(ctx).edit().putBoolean(KEY_SHOW_HOLD_RING, value).apply()
+    }
+
+    fun setNaturalScroll(ctx: Context, value: Boolean) {
+        naturalScroll = value
+        prefs(ctx).edit().putBoolean(KEY_NATURAL_SCROLL, value).apply()
     }
 
     fun reset(ctx: Context) {

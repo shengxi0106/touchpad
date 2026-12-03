@@ -97,6 +97,8 @@ class PadServer {
         running = true
         NetLock.acquire("pad")
         Discovery.startBroadcaster(Build.MODEL)
+        // 应答手机主动问询：热点（AP）主机收不到客户端广播时，靠这条路才能被发现
+        Discovery.startResponder(Build.MODEL)
         startTcp()
         startUdp()
         // 网页版触控板：让 iPhone / 电脑用浏览器也能控制这块平板。
@@ -535,6 +537,7 @@ class PadServer {
         running = false
         PadWeb.stop()
         Discovery.stopBroadcaster()
+        Discovery.stopResponder()
         try {
             server?.close()
         } catch (_: Exception) {
@@ -554,7 +557,7 @@ class PadServer {
 
     companion object {
         const val PORT = 8888
-        const val VERSION = "4.13"
+        const val VERSION = "4.29"
 
         /**
          * 时间轴锚点的基准延迟（ms）。

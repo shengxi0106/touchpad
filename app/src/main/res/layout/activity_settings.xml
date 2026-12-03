@@ -149,6 +149,43 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="长按蓄力环"
+                    android:textColor="@color/text1"
+                    android:textSize="15sp" />
+
+                <Switch
+                    android:id="@+id/sw_hold_ring"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="打开后长按光标外会画一圈进度，走满就是可以拖了。关掉只是不显示，长按拖拽照常能用；只是要自己估时间，看不出走没走到。"
+                android:textColor="@color/text3"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <!-- ================= 微调 ================= -->
         <TextView
             android:layout_width="wrap_content"
@@ -447,6 +484,43 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:text="开：双指一动，平板内容就跟着动，像直接拖一样顺。关：抬手后才滑一次，更省流量、更稳。"
+                android:textColor="@color/text3"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="自然滚动（双指方向）"
+                    android:textColor="@color/text1"
+                    android:textSize="15sp" />
+
+                <Switch
+                    android:id="@+id/sw_natural_scroll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="开：手指往下滑，内容跟着往下走，和局域网模式、iPad 触摸板一致。关：传统鼠标方向，手指往下滑反而往上走。只影响蓝牙连接。"
                 android:textColor="@color/text3"
                 android:textSize="12sp" />
         </LinearLayout>

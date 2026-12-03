@@ -2,6 +2,7 @@ package com.shengxi.touchpad
 
 import android.content.Context
 import android.util.Base64
+import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
@@ -104,7 +105,9 @@ object PadWeb {
     private fun serve(sock: Socket) {
         try {
             sock.tcpNoDelay = true
-            val input = sock.getInputStream()
+            // 必须带缓冲：WebSocket 帧是逐字节解析的，一条几十字节的指令
+            // 直接用裸流读就是几十次系统调用，60 包/秒能把接收线程压得来不及处理。
+            val input = BufferedInputStream(sock.getInputStream(), 8192)
             val head = readHead(input) ?: return
             val isWebSocket = head.lineSequence().any {
                 it.trim().equals("Upgrade: websocket", ignoreCase = true)

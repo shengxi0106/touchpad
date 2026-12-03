@@ -18,14 +18,32 @@ import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 
 /** 平板端：悬浮窗虚拟光标，跟随手机手指位置。 */
 class CursorOverlayService : Service() {
     private lateinit var windowManager: WindowManager
-    private lateinit var cursorView: View
+
+    /**
+     * 全屏透明容器。光标和落点标记都是它的子 View，位置靠 translationX/Y 改。
+     *
+     * v4.14 之前是直接移动**窗口**（每帧 updateViewLayout）。那意味着每帧一次
+     * Binder 同步调用进 WindowManagerService、重新布局、再把 Surface 事务提交给合成器。
+     * 120Hz 屏上就是每秒 120 次跨进程事务，中端平板基本吃不下，表现就是光标一顿一顿。
+     *
+     * 改成"窗口一次定死在全屏 0,0，只改子 View 的位移"之后，移动光束完全在渲染线程里，
+     * 不碰 WMS，也不触发 relayout —— 这是光标能跑满刷新率的前提。
+     */
+    private lateinit var hostView: FrameLayout
+    private lateinit var cursorView: ImageView
     private lateinit var layoutParams: WindowManager.LayoutParams
     private val choreographer = Choreographer.getInstance()
+
+    /** 长按蓄力环：只在按住期间出现，围在箭头外面。 */
+    private lateinit var ringView: PressRingView
+    private var ringSize = 0
+    private var ringVisible = false
 
     private var lastX = Int.MIN_VALUE
     private var lastY = Int.MIN_VALUE
@@ -64,7 +82,6 @@ class CursorOverlayService : Service() {
     private var hidden = false
 
     private lateinit var markView: View
-    private lateinit var markParams: WindowManager.LayoutParams
     private var markSize = 0
     private var lastMarkX = Int.MIN_VALUE
     private var lastMarkY = Int.MIN_VALUE
@@ -111,24 +128,21 @@ class CursorOverlayService : Service() {
         if (sw > 0 && sh > 0) {
             // 设置里改了光标大小就当场换尺寸，不用重连
             val (tw, th) = targetSize()
-            if (tw != layoutParams.width || th != layoutParams.height) {
-                layoutParams.width = tw
-                layoutParams.height = th
-                // 尺寸变了，位置缓存作废，这一帧重新算一遍并刷新窗口
+            val lp = cursorView.layoutParams
+            if (lp.width != tw || lp.height != th) {
+                cursorView.layoutParams =
+                    FrameLayout.LayoutParams(tw, th, Gravity.TOP or Gravity.START)
+                // 尺寸变了，缓存作废，这一帧重新落一次位
                 lastX = Int.MIN_VALUE
                 lastY = Int.MIN_VALUE
             }
-            val cw = layoutParams.width
-            val ch = layoutParams.height
+            val cw = tw
+            val ch = th
             // 箭头尖端才是"热点"：把尖端对齐到光标坐标，箭身自然向右下延伸。
-            // 贴到屏幕右/下边缘时箭身会被裁掉一角，与电脑上的指针一致；
-            // 左/上边缘则把窗口拉回 0，避免部分 ROM 不认负坐标。
             val hx = (cw * HOTSPOT_FX).toInt()
             val hy = (ch * HOTSPOT_FY).toInt()
 
             // 播放"现在 − 38ms"这一刻的位置：区间内插值，包还没到则做钟形外推。
-            // 以前是"每帧向目标逼近一个比例"，只要包是成批到达的，
-            // 输出就必然是快一下慢一下（追得急→停顿→再追急）。
             val sx: Float
             val sy: Float
             if (CursorTimeline.valueAt(now - PLAY_BUFFER_MS, sample)) {
@@ -142,30 +156,24 @@ class CursorOverlayService : Service() {
 
             val tipX = (sx * sw).toInt().coerceIn(0, sw - 1)
             val tipY = (sy * sh).toInt().coerceIn(0, sh - 1)
-            val cx = (tipX - hx).coerceAtLeast(0)
-            val cy = (tipY - hy).coerceAtLeast(0)
-            val moved = cx != lastX || cy != lastY
-            if (moved) {
-                lastX = cx
-                lastY = cy
-                layoutParams.x = cx
-                layoutParams.y = cy
-                if (!hidden) {
-                    try {
-                        windowManager.updateViewLayout(cursorView, layoutParams)
-                    } catch (_: Exception) {
-                    }
-                }
-            } else if (!hidden) {
-                // 位置这一帧没变（布局已落定），此刻才能安全地实测窗口原点：
-                // loc - 布局参数 = 窗口坐标系相对屏幕的偏移。
-                // 光标在动的时候读会拿到上一帧的位置，不能用来算偏移。
-                readWindowOffset(cx, cy)
+            // 容器坐标 = 屏幕坐标 − 容器原点。贴左/上边时夹回 0：
+            // 负位移会被窗口边界裁掉箭身，不如整体推回来一点，和桌面上指针贴边的观感一致。
+            val tx = (tipX - hx - RuntimeBus.windowOffX).coerceAtLeast(0)
+            val ty = (tipY - hy - RuntimeBus.windowOffY).coerceAtLeast(0)
+            // 只改子 View 的位移：渲染线程内部完成，不进 WMS、不触发 relayout
+            if (tx != lastX || ty != lastY) {
+                lastX = tx
+                lastY = ty
+                cursorView.translationX = tx.toFloat()
+                cursorView.translationY = ty.toFloat()
             }
             // 记录屏幕上这一刻的箭头尖端像素，点击就用它，保证所见即所点
-            RuntimeBus.shownX = cx + hx + RuntimeBus.windowOffX
-            RuntimeBus.shownY = cy + hy + RuntimeBus.windowOffY
+            RuntimeBus.shownX = tx + hx + RuntimeBus.windowOffX
+            RuntimeBus.shownY = ty + hy + RuntimeBus.windowOffY
+            updateRing(now, tx, ty, cw, ch)
         }
+        // 容器不再移动，偏移可以随时测，不必再等"静止那一帧"
+        if (frame % 30 == 15) readWindowOffset()
         updateTapMark()
     }
 
@@ -198,7 +206,11 @@ class CursorOverlayService : Service() {
     }
 
     /**
-     * 添加光标与落点标记两个窗口。
+     * 添加光标与落点标记。
+     *
+     * 只挂**一个**全屏透明窗口，两个控件都是它的子 View。窗口本身永不移动，
+     * 位置靠子 View 的 translationX/Y 表达 —— 移动不进 WindowManager，
+     * 也就不会每帧触发一次跨进程重排。
      *
      * 优先用无障碍服务自己的 context + TYPE_ACCESSIBILITY_OVERLAY：
      * 这一层的优先级高于系统输入法、通知栏、状态栏，平板弹出软键盘时光标不会消失。
@@ -223,11 +235,33 @@ class CursorOverlayService : Service() {
         cursorView = ImageView(ctx).apply {
             setImageResource(R.drawable.cursor_arrow)
             scaleType = ImageView.ScaleType.FIT_XY
-            layoutParams = android.view.ViewGroup.LayoutParams(wPx, hPx)
+            layoutParams = FrameLayout.LayoutParams(wPx, hPx, Gravity.TOP or Gravity.START)
+            // 先藏到窗口外，等第一帧算好位置再出现，避免在左上角闪一下
+            translationX = -10000f
+            translationY = -10000f
+        }
+        hostView = FrameLayout(ctx).apply {
+            // 子 View 贴边时允许超出布局边界；最终可见范围仍受窗口裁剪
+            clipChildren = false
+            clipToPadding = false
+            isFocusable = false
+            // 环在下、箭头上：环看起来是"围着光标"，而不是盖在光标上面
+            ringView = PressRingView(ctx).apply {
+                alpha = 0f
+                visibility = View.INVISIBLE
+                layoutParams = FrameLayout.LayoutParams(
+                    dp(RING_MIN_DP), dp(RING_MIN_DP),
+                    Gravity.TOP or Gravity.START
+                )
+                translationX = -10000f
+                translationY = -10000f
+            }
+            addView(ringView)
+            addView(cursorView)
         }
         layoutParams = WindowManager.LayoutParams(
-            wPx,
-            hPx,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
             type,
             // FLAG_LAYOUT_IN_SCREEN 是关键：没有它，窗口坐标系从状态栏下方算起，
             // 而手势注入用屏幕坐标，两边差一个状态栏高度 —— 这就是点击整体偏上的来源。
@@ -238,13 +272,13 @@ class CursorOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = -400
-            y = -400
+            x = 0
+            y = 0
         }
         return try {
-            windowManager.addView(cursorView, layoutParams)
+            windowManager.addView(hostView, layoutParams)
             RuntimeBus.overlayReady = true
-            createTapMark(type, ctx)
+            createTapMark(ctx)
             hostIsAcc = useAcc
             true
         } catch (e: Exception) {
@@ -256,15 +290,9 @@ class CursorOverlayService : Service() {
 
     /** 移除窗口。必须用当初添加它们的那个 WindowManager，所以要在 attachWindows 之前调。 */
     private fun detachWindows() {
-        if (::cursorView.isInitialized) {
+        if (::hostView.isInitialized) {
             try {
-                windowManager.removeView(cursorView)
-            } catch (_: Exception) {
-            }
-        }
-        if (::markView.isInitialized) {
-            try {
-                windowManager.removeView(markView)
+                windowManager.removeView(hostView)
             } catch (_: Exception) {
             }
         }
@@ -279,6 +307,9 @@ class CursorOverlayService : Service() {
         lastY = Int.MIN_VALUE
         lastMarkX = Int.MIN_VALUE
         lastMarkY = Int.MIN_VALUE
+        // 新环是 INVISIBLE 起的，这两个缓存必须归零，否则会一直不显示
+        ringSize = 0
+        ringVisible = false
         forcePlain = false
         if (!attachWindows()) {
             // 无障碍层的 token 可能刚失效。别让光标就这么没了——
@@ -330,32 +361,21 @@ class CursorOverlayService : Service() {
     }
 
     /**
-     * 落点标记窗口：校准用，点一下就在真实注入位置闪一个红圈。
-     * 平时 alpha=0 不可见，不占用视线也不拦截触摸。
+     * 落点标记：校准用，点一下就在真实注入位置闪一个红圈。
+     * 平时 alpha=0 不可见，不占用视线也不拦截触摸。同样挂在全屏容器里，靠位移定位。
      */
-    private fun createTapMark(type: Int, ctx: Context) {
+    private fun createTapMark(ctx: Context) {
         markSize = dp(MARK_DP)
         markView = View(ctx).apply {
             setBackgroundResource(R.drawable.tap_mark)
             alpha = 0f
-            layoutParams = android.view.ViewGroup.LayoutParams(markSize, markSize)
-        }
-        markParams = WindowManager.LayoutParams(
-            markSize,
-            markSize,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = -400
-            y = -400
+            layoutParams =
+                FrameLayout.LayoutParams(markSize, markSize, Gravity.TOP or Gravity.START)
+            translationX = -10000f
+            translationY = -10000f
         }
         try {
-            windowManager.addView(markView, markParams)
+            hostView.addView(markView)
         } catch (_: Exception) {
         }
     }
@@ -375,12 +395,63 @@ class CursorOverlayService : Service() {
         if (mx != lastMarkX || my != lastMarkY) {
             lastMarkX = mx
             lastMarkY = my
-            markParams.x = mx
-            markParams.y = my
-            try {
-                windowManager.updateViewLayout(markView, markParams)
-            } catch (_: Exception) {
+            markView.translationX = mx.toFloat()
+            markView.translationY = my.toFloat()
+        }
+    }
+
+    /**
+     * 蓄力环：跟着光标走，进度完全由 [RuntimeBus.holdStartedAt] 推出来。
+     *
+     * 不接收"进度"而只接收"开始时刻"，是为了让环和手指共用同一个时钟：
+     * 一旦让收包线程每包更新一次进度，WiFi 攒包时环会跟着一卡一卡，
+     * 而它本来要表达的是"系统还差多久才认长按"这种纯本地的事。
+     */
+    private fun updateRing(now: Long, curTx: Int, curTy: Int, cw: Int, ch: Int) {
+        if (!::ringView.isInitialized) return
+        val started = RuntimeBus.holdStartedAt
+        // 关掉开关只是把环藏起来，按住这件事本身照旧：holdStartedAt 仍由无障碍服务维护，
+        // 丢弃位移、620ms 补足这些逻辑都不看这个开关。所以"隐藏"可以随时切回来，
+        // 不会影响已经按下的那一次拖拽。
+        val active = started > 0L && Settings.showHoldRing
+
+        // 出现/消失都走几帧渐变，硬切会在屏幕上"啪"一下
+        val target = if (active) 1f else 0f
+        val next = ringView.alpha + (target - ringView.alpha) * 0.3f
+        ringView.alpha = if (kotlin.math.abs(target - next) < 0.02f) target else next
+        if (ringView.alpha <= 0.01f) {
+            if (ringVisible) {
+                ringVisible = false
+                ringView.visibility = View.INVISIBLE
             }
+            return
+        }
+        if (!ringVisible) {
+            ringVisible = true
+            ringView.visibility = View.VISIBLE
+        }
+
+        // 直径跟着光标大小走，但不小于 46dp —— 再小就看不出走了多少
+        val want = (maxOf(cw, ch) + dp(RING_GAP_DP)).coerceAtLeast(dp(RING_MIN_DP))
+        if (want != ringSize) {
+            ringSize = want
+            ringView.layoutParams =
+                FrameLayout.LayoutParams(want, want, Gravity.TOP or Gravity.START)
+        }
+        // 环心对准箭头的视觉中心；对准尖端的话环会有一大半压在箭身外面
+        ringView.translationX = curTx + cw / 2f - ringSize / 2f
+        ringView.translationY = curTy + ch / 2f - ringSize / 2f
+        if (!active) return
+
+        val ready = RuntimeBus.holdReadyAt
+        val total = (ready - started).coerceAtLeast(1L)
+        ringView.progress = (now - started).toFloat() / total
+        if (now >= ready) {
+            ringView.locked = ((now - ready).toFloat() / LOCK_MS).coerceIn(0f, 1f)
+            ringView.burst = (1f - (now - ready).toFloat() / BURST_MS).coerceIn(0f, 1f)
+        } else {
+            ringView.locked = 0f
+            ringView.burst = 0f
         }
     }
 
@@ -399,22 +470,24 @@ class CursorOverlayService : Service() {
     private var pendingOffY = Int.MIN_VALUE
 
     /**
-     * 实测窗口坐标系相对屏幕原点的偏移。
+     * 实测容器窗口相对屏幕原点的偏移。
      *
-     * 只在光标静止的那一帧读：位置变了的话 WindowManager 是异步生效的，
-     * 此刻 getLocationOnScreen 还停在旧位置，算出来的偏移会差好几个屏。
-     * 超过 220px 的样本一律丢弃——正常窗口最多被状态栏+挖孔顶下百来像素。
-     * 连续两次采样一致才采纳，避免刚停手那一帧读到旧位置，把"还差最后几像素"
-     * 误当成永久偏移。
+     * 正常加了 FLAG_LAYOUT_IN_SCREEN + FLAG_LAYOUT_NO_LIMITS 后应该是 (0,0)；
+     * 少数 ROM 仍会从状态栏下方算起，那就得靠这个值把屏幕坐标换算回容器坐标，
+     * 否则点击会整体偏一个状态栏的高度。
+     *
+     * 容器本身不移动（移动的是子 View），所以随时读都是当次布局的真实值，
+     * 不用再等"静止那一帧"。连续两次一致才采纳，避免布局过程中读到半成品。
      */
-    private fun readWindowOffset(cx: Int, cy: Int) {
+    private fun readWindowOffset() {
+        if (!::hostView.isInitialized) return
         try {
-            cursorView.getLocationOnScreen(loc)
+            hostView.getLocationOnScreen(loc)
         } catch (_: Exception) {
             return
         }
-        val dx = loc[0] - cx
-        val dy = loc[1] - cy
+        val dx = loc[0]
+        val dy = loc[1]
         if (kotlin.math.abs(dx) > 220 || kotlin.math.abs(dy) > 220) return
         if (dx != pendingOffX || dy != pendingOffY) {
             pendingOffX = dx
@@ -514,15 +587,9 @@ class CursorOverlayService : Service() {
         RuntimeBus.overlayReady = false
         running = false
         choreographer.removeFrameCallback(frameCallback)
-        if (::cursorView.isInitialized) {
+        if (::hostView.isInitialized) {
             try {
-                windowManager.removeView(cursorView)
-            } catch (_: Exception) {
-            }
-        }
-        if (::markView.isInitialized) {
-            try {
-                windowManager.removeView(markView)
+                windowManager.removeView(hostView)
             } catch (_: Exception) {
             }
         }
@@ -555,6 +622,14 @@ class CursorOverlayService : Service() {
         /** 点击落点标记的直径（dp）与显示时长（ms）。 */
         private const val MARK_DP = 22
         private const val MARK_MS = 700L
+
+        /** 蓄力环直径 = 光标长边 + 这个间距（dp），并保证不小于 RING_MIN_DP。 */
+        private const val RING_GAP_DP = 18
+        private const val RING_MIN_DP = 46
+
+        /** 走满后环收细的时长；余晖扩散的时长。两者都短于一次呼吸，只是"咔哒"一下。 */
+        private const val LOCK_MS = 260f
+        private const val BURST_MS = 320f
 
         /**
          * 箭头尖端（热点）在控件内的位置比例。

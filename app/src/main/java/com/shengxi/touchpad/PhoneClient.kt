@@ -2,12 +2,12 @@ package com.shengxi.touchpad
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -80,17 +80,12 @@ class PhoneClient(private val context: Context) {
                 vpnActive = detectVpn()
                 val s = Socket()
                 s.tcpNoDelay = true
-                // 关键：把 socket 钉在 WiFi 网卡上，绕开 VPN/代理对局域网流量的劫持
-                val wifi = findWifiNetwork()
-                var bound = false
-                if (wifi != null) {
-                    try {
-                        wifi.bindSocket(s)
-                        bound = true
-                    } catch (_: Exception) {
-                    }
-                }
-                s.connect(InetSocketAddress(ip, PadServer.PORT), 3000)
+                // 钉到"能直达目标的那块网卡"，绕开 VPN/代理对局域网流量的劫持。
+                // 注意不是"随便挑一块 Wi-Fi"：手机开热点时还连着别的 Wi-Fi，
+                // 绑错网卡会让发往热点网段的 SYN 直接出门无回。
+                val target = InetAddress.getByName(ip)
+                val bound = LanRoute.bind(context, s, target)
+                s.connect(InetSocketAddress(target, PadServer.PORT), 3000)
                 val stream = s.getOutputStream()
                 val accepted = synchronized(lock) {
                     if (gen == generation) {
@@ -129,20 +124,6 @@ class PhoneClient(private val context: Context) {
                 }
             }
         }, "phone-connect").start()
-    }
-
-    private fun findWifiNetwork(): Network? {
-        return try {
-            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-            @Suppress("DEPRECATION")
-            cm.allNetworks.firstOrNull { n ->
-                val caps = cm.getNetworkCapabilities(n) ?: return@firstOrNull false
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                        !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            }
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun detectVpn(): Boolean {

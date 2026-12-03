@@ -219,15 +219,6 @@ body::before{
 }
 .pad.touched .pad-mark{opacity:1}
 
-/* 按下时从顶部亮起的冷光 */
-.pad-glow{
-  position:absolute;inset:-30% -30% auto -30%;height:130%;
-  pointer-events:none;opacity:0;
-  background:radial-gradient(50% 50% at 50% 22%,rgba(123,140,255,.20) 0%,transparent 68%);
-  transition:opacity .3s var(--ease-out);
-}
-.pad.active .pad-glow{opacity:1}
-
 /* 空状态提示 */
 .hint{
   position:relative;z-index:2;
@@ -302,6 +293,41 @@ body::before{
 }
 .finger.show{opacity:1}
 
+/* 四边灯带：只让上下左右四条边发光，从边上往里很快衰减。
+   手指靠近哪条边，那条边就更亮 —— 越贴边越亮，待在中间四边几乎不亮。
+   四层是各自独立的绝对定位块，亮度只改 opacity（走合成层），
+   不重绘渐变本身，所以再密的触摸事件也不会掉帧。 */
+.edge{
+  position:absolute;pointer-events:none;
+  opacity:0;
+  transition:opacity .12s linear;
+  will-change:opacity;
+}
+.edge.t{
+  left:0;right:0;top:0;height:34vmin;
+  background:linear-gradient(to bottom,
+    rgba(150,170,255,.95) 0%,rgba(150,170,255,.38) 9%,
+    rgba(150,170,255,.11) 32%,rgba(150,170,255,0) 100%);
+}
+.edge.b{
+  left:0;right:0;bottom:0;height:34vmin;
+  background:linear-gradient(to top,
+    rgba(150,170,255,.95) 0%,rgba(150,170,255,.38) 9%,
+    rgba(150,170,255,.11) 32%,rgba(150,170,255,0) 100%);
+}
+.edge.l{
+  top:0;bottom:0;left:0;width:34vmin;
+  background:linear-gradient(to right,
+    rgba(150,170,255,.95) 0%,rgba(150,170,255,.38) 9%,
+    rgba(150,170,255,.11) 32%,rgba(150,170,255,0) 100%);
+}
+.edge.r{
+  top:0;bottom:0;right:0;width:34vmin;
+  background:linear-gradient(to left,
+    rgba(150,170,255,.95) 0%,rgba(150,170,255,.38) 9%,
+    rgba(150,170,255,.11) 32%,rgba(150,170,255,0) 100%);
+}
+
 /* 轻点涟漪 */
 .ripple{
   position:absolute;left:0;top:0;
@@ -320,8 +346,21 @@ body::before{
 /* ============================ 底部按键 ============================ */
 .dock{
   flex:0 0 auto;
-  display:grid;grid-template-columns:repeat(4,1fr);gap:8px;
+  display:grid;grid-template-columns:repeat(5,1fr);gap:8px;
   padding:10px 0 calc(env(safe-area-inset-bottom,0px) * 0 + 10px);
+}
+
+/* 按住开关：点一下等于一直按住左键，再点一下松开。
+   长按拖拽要靠"按多久"来猜意图，拖文件/拉进度条这种精细活儿会抖；
+   这个开关不做任何判定，按就是按着，是最可靠的兜底。 */
+.key-toggle[aria-pressed="true"]{
+  border-color:rgba(123,140,255,.55);
+  background:linear-gradient(180deg,rgba(123,140,255,.24),rgba(123,140,255,.10));
+  color:#B6C0FF;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.10),
+    0 0 0 1px rgba(123,140,255,.22),
+    0 10px 22px -16px rgba(123,140,255,.95);
 }
 
 .key{
@@ -457,6 +496,66 @@ body::before{
 .sheet-list .g{color:var(--text-2);font-weight:500;white-space:nowrap}
 .sheet-list .a{color:var(--text-3);text-align:right;font-size:12.5px}
 
+/* 本页网址：长按或点按复制。
+   页面是 http://192.168.x.x，不属于安全上下文，navigator.clipboard 在这种地址上不存在，
+   所以复制逻辑走 textarea + execCommand 兜底（见脚本 legacyCopy）。 */
+.sheet-link{
+  -webkit-appearance:none;appearance:none;
+  display:flex;align-items:center;gap:12px;
+  width:100%;
+  margin:0 0 14px;padding:10px 12px;
+  border-radius:14px;
+  border:1px solid var(--line);
+  background:rgba(255,255,255,.028);
+  font-family:inherit;text-align:left;color:inherit;
+  cursor:pointer;
+  -webkit-user-select:none;user-select:none;
+  -webkit-touch-callout:none;
+  transition:border-color .18s var(--ease-out),background .18s var(--ease-out),
+             transform .12s var(--ease-out);
+}
+.sheet-link[hidden]{display:none}
+.sheet-link.is-press{
+  background:rgba(255,255,255,.055);
+  border-color:var(--line-hi);
+  transform:scale(.992);
+}
+.sheet-link.is-copied{
+  border-color:rgba(55,211,153,.42);
+  background:rgba(55,211,153,.08);
+}
+.sheet-link:focus-visible{outline:none;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
+
+.sheet-link-main{
+  flex:1 1 auto;min-width:0;
+  display:flex;flex-direction:column;gap:3px;
+}
+.sheet-link-cap{
+  font-size:10.5px;font-weight:600;letter-spacing:.06em;
+  color:var(--text-3);
+}
+.sheet-link-url{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:12.5px;line-height:1.4;color:var(--text);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.sheet-link-act{
+  flex:0 0 auto;
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:52px;height:26px;padding:0 10px;
+  border-radius:999px;
+  border:1px solid var(--line-hi);
+  background:var(--surface-hi);
+  font-size:11.5px;font-weight:600;color:var(--text-2);
+  transition:color .18s var(--ease-out),background .18s var(--ease-out),
+             border-color .18s var(--ease-out);
+}
+.sheet-link.is-copied .sheet-link-act{
+  color:var(--ok);
+  border-color:rgba(55,211,153,.4);
+  background:rgba(55,211,153,.12);
+}
+
 .sheet-note{
   margin:0 0 18px;padding:10px 12px;
   border-radius:12px;
@@ -540,6 +639,10 @@ body::before{
     column-gap:28px;margin:6px 0 10px;
   }
   .sheet-list li{padding:7px 0;font-size:12.5px}
+  .sheet-link{margin:0 0 10px;padding:9px 12px;gap:10px;border-radius:12px}
+  .sheet-link-cap{display:none}
+  .sheet-link-url{font-size:12px}
+  .sheet-link-act{height:24px;min-width:48px;font-size:11px}
   .sheet-note{margin-bottom:10px;padding:8px 10px;font-size:11px;line-height:1.5}
   .sheet-close{height:42px}
 }
@@ -574,7 +677,10 @@ body::before{
 
   <main class="pad" id="pad" role="region" aria-label="触控区">
     <div class="pad-grid" aria-hidden="true"></div>
-    <div class="pad-glow" aria-hidden="true"></div>
+    <i class="edge t" id="eTop" aria-hidden="true"></i>
+    <i class="edge b" id="eBottom" aria-hidden="true"></i>
+    <i class="edge l" id="eLeft" aria-hidden="true"></i>
+    <i class="edge r" id="eRight" aria-hidden="true"></i>
     <div class="pad-mark" aria-hidden="true"></div>
 
     <div class="hint" id="hint">
@@ -625,6 +731,15 @@ body::before{
       </svg>
       <span>音量 ＋</span>
     </button>
+
+    <button class="key key-toggle" type="button" id="holdKey" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="7.2"/>
+        <circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"/>
+      </svg>
+      <span>按住</span>
+    </button>
   </nav>
 
 </div>
@@ -640,11 +755,19 @@ body::before{
       <li><span class="g">单指轻点</span><span class="a">在光标处点击</span></li>
       <li><span class="g">双指上下</span><span class="a">滚动</span></li>
       <li><span class="g">双指开合</span><span class="a">缩放</span></li>
+      <li><span class="g">长按</span><span class="a">按住再拖动就是拖拽</span></li>
       <li><span class="g">底部按键</span><span class="a">主页 / 返回 / 音量</span></li>
     </ul>
+    <button class="sheet-link" id="linkBox" type="button">
+      <span class="sheet-link-main">
+        <span class="sheet-link-cap">本页网址 · 长按复制</span>
+        <span class="sheet-link-url" id="linkUrl"></span>
+      </span>
+      <span class="sheet-link-act" id="linkAct">复制</span>
+    </button>
     <p class="sheet-note">
-      网页版暂不支持长按拖拽：那需要注入系统级手势，浏览器里做不到。
-      需要按住拖动时，请改用安卓手机端。
+      长按约半秒后手指再动就是拖拽；只想长按就直接松手。
+      底部「按住」可锁住左键不放，拖文件、拉进度条时更稳。
     </p>
     <button class="sheet-close" id="sheetClose" type="button">知道了</button>
   </section>
@@ -662,6 +785,10 @@ body::before{
   var latEl  = document.getElementById('lat');
   var latBox = document.getElementById('latChip');
   var finger = document.getElementById('finger');
+  var eTop    = document.getElementById('eTop');
+  var eBottom = document.getElementById('eBottom');
+  var eLeft   = document.getElementById('eLeft');
+  var eRight  = document.getElementById('eRight');
   var hint   = document.getElementById('hint');
   var toast  = document.getElementById('toast');
   var toastT = document.getElementById('toastText');
@@ -679,7 +806,7 @@ body::before{
 
   // ---- 手势状态 ----
   var mode = 'idle';                  // idle | single | two
-  var downX = 0, downY = 0, downT = 0;
+  var downX = 0, downY = 0;
   var lastX = 0, lastY = 0, moved = false;
 
   var twoStartD = 0, twoLastD = 0, twoLastX = 0, twoLastY = 0;
@@ -687,9 +814,20 @@ body::before{
   var twoLastEmit = 0, twoAccX = 0, twoAccY = 0;
 
   var SLOP = 10;          // 判定"这是滑动不是点击"的像素阈值
-  var TAP_MS = 350;       // 超过这个时长就不是轻点
+
+  // ---- 长按拖拽 ----
+  // HOLD_MS：按多久开始按住。前一段是"这是长按还是想移动光标"的判断成本。
+  // HOLD_SETTLE_MS：被控端认长按还要这么久，这段时间它会丢弃位移。
+  // 两个数加起来才是用户体感的等待。
+  var HOLD_MS = 430;
+  var HOLD_SETTLE_MS = 520;
+  var holdMode = false, pinMode = false, holdTimer = null;
+  var holdAccX = 0, holdAccY = 0, holdLastEmit = 0;
+  var holdStartAt = 0, holdReadyAt = 0;
   var EMIT_MS = 8;        // 单指位移节流（与原生一致）
-  var DRAG_MS = 34;       // 双指滚动节流
+  // 双指滚动节流：和原生一样改成每帧都发。平板那边靠"上一段手势没走完就续接"
+  // 来维持手指按住不放，包越密续接窗口越大，断裂重按造成的顿挫越少。
+  var DRAG_MS = 16;
   var PINCH_MS = 28;      // 捏合节流
 
   function base() {
@@ -832,6 +970,54 @@ body::before{
          accX.toFixed(6) + '|' + accY.toFixed(6) + '|' + Math.round(now));
   }
 
+  // ---------------- 长按拖拽 ----------------
+  /**
+   * 长按成立：让平板从光标处按住，之后手指移动就是拖拽。
+   *
+   * 平板收到 BH 之后还要再过 520ms 才认长按，这段时间手指动、屏幕不动，
+   * 属于系统判定成本，只能等。
+   */
+  function startHold() {
+    holdTimer = null;
+    pdx = 0; pdy = 0;
+    if (!send('BH')) return;
+    holdMode = true;
+    holdAccX = 0; holdAccY = 0;
+    holdStartAt = performance.now();
+    holdLastEmit = holdStartAt;
+    holdReadyAt = holdStartAt + HOLD_SETTLE_MS;
+    // 安卓浏览器有触觉，iOS 没有；不支持也不会报错
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+  }
+
+  /** 抬手 / 转双指：通知平板松开。 */
+  function stopHold() {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    if (!holdMode) return;
+    flushHold(true);
+    send('BE');
+    holdMode = false;
+  }
+
+  /**
+   * 按住状态下的位移。
+   *
+   * 静默窗口内一律不发：平板那时还没进长按，收到也会直接丢掉，
+   * 发出去只是白占带宽。
+   */
+  function flushHold(force) {
+    if (holdAccX === 0 && holdAccY === 0) return;
+    var now = performance.now();
+    if (holdMode && now < holdReadyAt) { holdAccX = 0; holdAccY = 0; return; }
+    if (!force && now - holdLastEmit < 30) return;
+    var b = base();
+    var h = pad.clientHeight || 1;
+    var dur = Math.min(90, Math.max(24, Math.round(now - holdLastEmit)));
+    send('BD|' + (holdAccX / b).toFixed(6) + '|' + (holdAccY / h).toFixed(6) + '|' + dur);
+    holdAccX = 0; holdAccY = 0;
+    holdLastEmit = now;
+  }
+
   // ---------------- 双指 ----------------
   function twoCenter(t) {
     return {
@@ -852,6 +1038,7 @@ body::before{
     twoStartD = twoDist(e.touches);
     twoLastD = twoStartD;
     var c = twoCenter(e.touches);
+    updateEdges(c.x, c.y);
     twoLastX = c.x; twoLastY = c.y;
     twoAccX = 0; twoAccY = 0;
     twoLastEmit = performance.now();
@@ -862,6 +1049,7 @@ body::before{
     if (t.length < 2) return;
     var d = twoDist(t);
     var c = twoCenter(t);
+    updateEdges(c.x, c.y);
     var md = Math.abs(d - twoStartD);      // 间距变化量
     var mv = Math.max(Math.abs(c.x - twoLastX), Math.abs(c.y - twoLastY));
 
@@ -905,9 +1093,10 @@ body::before{
       twoAccY += Math.abs(stepY);
       twoLastX = c.x; twoLastY = c.y;
       if (now - twoLastEmit < DRAG_MS) return;
-      if (Math.abs(stepX) < 2 && Math.abs(stepY) < 2) return;
+      if (Math.abs(stepX) < 0.8 && Math.abs(stepY) < 0.8) return;
       var b = base();
-      var dur2 = Math.min(70, Math.max(24, Math.round(now - twoLastEmit)));
+      // 时长贴着真实采样间隔，不放大：放大等于让平板端手势排队，越滑越落后
+      var dur2 = Math.min(70, Math.max(14, Math.round(now - twoLastEmit)));
       send('SD|' + (stepX / b).toFixed(6) + '|' + (stepY / b).toFixed(6) + '|' + dur2);
       twoLastEmit = now;
     }
@@ -921,9 +1110,48 @@ body::before{
   }
 
   // ---------------- 光点跟随 ----------------
+  /**
+   * 四边灯带。
+   *
+   * 不再是一团跟着手指走的光，而是四条边各自一条灯带：手离哪条边近，
+   * 哪条就亮；越贴边越亮，平方曲线让中间几乎不亮、到边上才起来。
+   * 亮度上限压在 0.40（再乘渐变本身的 .92），所以是"透出来一层"而不是发光管。
+   */
+  var EDGE_BASE = 0.07;   // 摸着的时候四条边都有一点点轮廓光
+  var EDGE_PEAK = 0.34;   // 最近那条边的上限，再高就刺眼了
+
+  function edgeGain(d, ref) {
+    var t = 1 - Math.max(0, Math.min(1, d / ref));
+    return Math.pow(t, 1.8);
+  }
+
+  function setEdge(el, gain) {
+    el.style.opacity = (EDGE_BASE + (EDGE_PEAK - EDGE_BASE) * gain).toFixed(3);
+  }
+
+  function updateEdges(x, y) {
+    var r = pad.getBoundingClientRect();
+    var px = x - r.left;
+    var py = y - r.top;
+    // 参考距离取短边 0.62：手在正中时四边都够不着，只有底噪
+    var ref = Math.min(r.width, r.height) * 0.62;
+    setEdge(eTop, edgeGain(py, ref));
+    setEdge(eBottom, edgeGain(r.height - py, ref));
+    setEdge(eLeft, edgeGain(px, ref));
+    setEdge(eRight, edgeGain(r.width - px, ref));
+  }
+
+  function resetEdges() {
+    eTop.style.opacity = 0;
+    eBottom.style.opacity = 0;
+    eLeft.style.opacity = 0;
+    eRight.style.opacity = 0;
+  }
+
   function moveFinger(x, y) {
     var r = pad.getBoundingClientRect();
     finger.style.transform = 'translate3d(' + (x - r.left) + 'px,' + (y - r.top) + 'px,0)';
+    updateEdges(x, y);
   }
 
   function rippleAt(x, y) {
@@ -942,6 +1170,8 @@ body::before{
     dropHint();
 
     if (e.touches.length >= 2) {
+      if (holdMode) stopHold();
+      releasePin();
       flush(true);           // 单指残留的位移先结掉，别丢
       finger.classList.remove('show');
       beginTwo(e);
@@ -952,7 +1182,6 @@ body::before{
       mode = 'single';
       downX = lastX = t.clientX;
       downY = lastY = t.clientY;
-      downT = performance.now();
       moved = false;
       moveFinger(t.clientX, t.clientY);
       finger.classList.add('show');
@@ -961,6 +1190,10 @@ body::before{
       seq = 0; accX = 0; accY = 0;
       pdx = 0; pdy = 0;
       send('DR|' + epoch);
+      // 按住不动 HOLD_MS 才开始"按住"；期间一动就取消，退化成移动光标。
+      // 已经用底部开关按住了就不必再猜。
+      if (holdTimer) clearTimeout(holdTimer);
+      if (!pinMode) holdTimer = setTimeout(startHold, HOLD_MS);
     }
   }, { passive: false });
 
@@ -968,6 +1201,8 @@ body::before{
     e.preventDefault();
     if (mode === 'two' || e.touches.length >= 2) {
       if (mode !== 'two') {
+        if (holdMode) stopHold();
+        releasePin();
         flush(true);      // 单指阶段的位移先结掉，否则从单指变双指时那一小段会丢
         finger.classList.remove('show');
         beginTwo(e);
@@ -977,11 +1212,24 @@ body::before{
     }
     if (mode !== 'single' || e.touches.length !== 1) return;
     var t = e.touches[0];
+    if (holdMode || pinMode) {
+      // 按住之后：位移走 BD，1:1 跟手，不乘速度倍数
+      holdAccX += t.clientX - lastX;
+      holdAccY += t.clientY - lastY;
+      lastX = t.clientX; lastY = t.clientY;
+      moveFinger(t.clientX, t.clientY);
+      flushHold(false);
+      return;
+    }
     pdx += t.clientX - lastX;
     pdy += t.clientY - lastY;
     lastX = t.clientX; lastY = t.clientY;
     moveFinger(t.clientX, t.clientY);
-    if (Math.hypot(t.clientX - downX, t.clientY - downY) > SLOP) moved = true;
+    if (Math.hypot(t.clientX - downX, t.clientY - downY) > SLOP) {
+      moved = true;
+      // 一动就不是长按了，把计时停掉，免得不小心按久了突然开始拖
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    }
     flush(false);
   }, { passive: false });
 
@@ -997,8 +1245,7 @@ body::before{
         mode = 'single';
         downX = lastX = t.clientX;
         downY = lastY = t.clientY;
-        downT = performance.now();
-        moved = true;              // 从双指转过来的，不应该再算轻点
+          moved = true;              // 从双指转过来的，不应该再算轻点
         moveFinger(t.clientX, t.clientY);
         finger.classList.add('show');
         epoch = Date.now();
@@ -1007,26 +1254,40 @@ body::before{
         send('DR|' + epoch);
       } else {
         pad.classList.remove('active');
+        resetEdges();
       }
       return;
     }
     if (mode !== 'single') return;
-    flush(true);
-    var dt = performance.now() - downT;
-    // 位移小、时间短 = 轻点。平板上点在当时的光标位置。
-    if (!moved && dt < TAP_MS) {
-      send('BC');
-      rippleAt(downX, downY);
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    if (holdMode) {
+      // 已经按住：抬手就是松手。这时不能再补一次点击，平板端会自己把
+      // 时长补足到系统认长按的 620ms，"只长按不拖"的用户也算数。
+      stopHold();
+    } else if (pinMode) {
+      // 底部开关锁着：手抬起来不算松手，只把最后一点位移结掉
+      flushHold(true);
+    } else {
+      flush(true);
+      // 没进长按就是点击，不再看按了多久：超过 HOLD_MS 还没动的话，
+      // 计时器早就把它变成按住状态了，能走到这里的一定是"没动 + 不到 HOLD_MS"。
+      if (!moved) {
+        send('BC');
+        rippleAt(downX, downY);
+      }
     }
     mode = 'idle';
     finger.classList.remove('show');
+    resetEdges();
     pad.classList.remove('active');
   }, { passive: false });
 
   pad.addEventListener('touchcancel', function () {
     if (mode === 'two') endTwo();
+    stopHold();
     mode = 'idle';
     finger.classList.remove('show');
+    resetEdges();
     pad.classList.remove('active');
   });
 
@@ -1038,7 +1299,7 @@ body::before{
   document.addEventListener('dblclick', function (e) { e.preventDefault(); });
 
   // ---------------- 底部按键 ----------------
-  Array.prototype.forEach.call(document.querySelectorAll('.key'), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll('.key:not(.key-toggle)'), function (b) {
     b.addEventListener('touchstart', function (e) {
       e.preventDefault();
       e.stopPropagation();
@@ -1076,6 +1337,51 @@ body::before{
     sentTimer = setTimeout(function () { btn.classList.remove('is-sent'); }, 460);
   }
 
+  // ---------------- 按住开关 ----------------
+  var holdKey = document.getElementById('holdKey');
+  var holdKeyLabel = holdKey.querySelector('span');
+  var pinTouchAt = 0;
+
+  /** 松开锁定。双指手势开始时也要调：按住和滚动不能同时挂着手势。 */
+  function releasePin() {
+    if (!pinMode) return;
+    send('BE');
+    pinMode = false;
+    holdKey.setAttribute('aria-pressed', 'false');
+    holdKeyLabel.textContent = '按住';
+  }
+
+  function togglePin() {
+    if (!pinMode) {
+      if (!send('BH')) {
+        showToast('还没连上，等灯变绿再按', 'warn');
+        return;
+      }
+      pinMode = true;
+      holdAccX = 0; holdAccY = 0;
+      holdLastEmit = performance.now();
+      holdKey.setAttribute('aria-pressed', 'true');
+      holdKeyLabel.textContent = '松开';
+      showToast('已按住，滑动即可拖动', 'ok');
+    } else {
+      releasePin();
+    }
+  }
+
+  holdKey.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    pinTouchAt = Date.now();
+    togglePin();
+  }, { passive: false });
+
+  // 桌面浏览器 / 键盘：touchend 之后浏览器还会补一个 click，别切换两次
+  holdKey.addEventListener('click', function (e) {
+    e.preventDefault();
+    if (Date.now() - pinTouchAt < 700) return;
+    togglePin();
+  });
+
   // ---------------- 手势说明抽屉 ----------------
   var lastFocus = null;
   function openSheet() {
@@ -1098,6 +1404,118 @@ body::before{
   document.getElementById('sheetBackdrop').addEventListener('click', closeSheet);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && layer.classList.contains('open')) closeSheet();
+  });
+
+  // ---------------- 本页网址：长按 / 点按复制 ----------------
+  var linkBox  = document.getElementById('linkBox');
+  var linkUrl  = document.getElementById('linkUrl');
+  var linkAct  = document.getElementById('linkAct');
+  var linkText = location.origin + location.pathname;
+  var linkResetTimer = null;
+  var linkTouchAt = 0;
+  var linkDownAt = 0, linkDownX = 0, linkDownY = 0, linkSlid = false;
+
+  if (!location.host) {
+    // file:// 之类没有主机名，这一条没意义
+    linkBox.hidden = true;
+  } else {
+    linkUrl.textContent = location.host;
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;' +
+      'padding:0;margin:0;border:0;opacity:0;font-size:16px;pointer-events:none';
+    document.body.appendChild(ta);
+    var ok = false;
+    try {
+      // iOS Safari：只读 textarea 的 select() 选不中，要临时改成可编辑再手动圈选区
+      ta.readOnly = false;
+      ta.contentEditable = 'true';
+      var range = document.createRange();
+      range.selectNodeContents(ta);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      ta.setSelectionRange(0, text.length);
+      ok = document.execCommand('copy');
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    return ok;
+  }
+
+  function afterCopy(ok) {
+    if (!ok) {
+      showToast('复制失败，请手动记下 ' + location.host, 'warn');
+      return;
+    }
+    linkBox.classList.add('is-copied');
+    linkAct.textContent = '已复制';
+    showToast('网址已复制', 'ok');
+    if (linkResetTimer) clearTimeout(linkResetTimer);
+    linkResetTimer = setTimeout(function () {
+      linkBox.classList.remove('is-copied');
+      linkAct.textContent = '复制';
+    }, 1600);
+  }
+
+  // 必须留在 touchend / click 的同步调用栈里：iOS 只在真正的用户手势中放行复制，
+  // 放进 setTimeout 会被静默拒绝。
+  function writeClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () {
+        afterCopy(true);
+      }, function () {
+        afterCopy(legacyCopy(text));
+      });
+      return;
+    }
+    afterCopy(legacyCopy(text));
+  }
+
+  linkBox.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) return;
+    linkDownAt = e.timeStamp;
+    linkDownX = e.touches[0].clientX;
+    linkDownY = e.touches[0].clientY;
+    linkSlid = false;
+    linkBox.classList.add('is-press');
+  }, { passive: true });
+
+  linkBox.addEventListener('touchmove', function (e) {
+    if (!linkDownAt) return;
+    // 手指在抽屉上滑动时（想滚内容）不算长按
+    if (Math.abs(e.touches[0].clientX - linkDownX) > 12 ||
+        Math.abs(e.touches[0].clientY - linkDownY) > 12) {
+      linkSlid = true;
+      linkBox.classList.remove('is-press');
+    }
+  }, { passive: true });
+
+  linkBox.addEventListener('touchend', function () {
+    if (!linkDownAt) return;
+    linkDownAt = 0;
+    linkBox.classList.remove('is-press');
+    linkTouchAt = Date.now();
+    if (linkSlid) return;
+    writeClipboard(linkText);
+  });
+
+  linkBox.addEventListener('touchcancel', function () {
+    linkDownAt = 0;
+    linkBox.classList.remove('is-press');
+  });
+
+  // 桌面浏览器：点一下（或 Tab 聚焦后回车）即可复制
+  linkBox.addEventListener('click', function () {
+    // 移动端 touchend 之后浏览器还会补一个 click，别复制两次
+    if (Date.now() - linkTouchAt < 700) return;
+    writeClipboard(linkText);
   });
 
   // 切回前台时若已经断了，立刻重连，不用等定时器

@@ -150,6 +150,27 @@
                     android:text="—"
                     android:textColor="@color/accent"
                     android:textSize="13sp" />
+
+                <!-- 网址是给 iPhone 手输/粘贴用的，做成一点就拷走，
+                     省得在一台设备上看、另一台设备上一个字符一个字符敲 -->
+                <Button
+                    android:id="@+id/btn_copy_web"
+                    style="@style/KeyPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="10dp"
+                    android:text="复制"
+                    android:textSize="12sp" />
+
+                <!-- 比"复制 + 去另一台粘贴"更省事的一步：手机扫一下就进网页版 -->
+                <Button
+                    android:id="@+id/btn_qr_web"
+                    style="@style/KeyPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="8dp"
+                    android:text="扫码"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout
