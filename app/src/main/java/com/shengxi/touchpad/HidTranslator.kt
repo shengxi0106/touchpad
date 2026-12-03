@@ -255,6 +255,23 @@ class HidTranslator(private val link: HidLink) {
                 true
             }
 
+            "K" -> {
+                // K|修饰键|用法码（都十六进制）—— 快捷面板里的单键/组合键。
+                // 修饰键是 HID 的 bitmask：1=Ctrl 2=Shift 4=Alt 8=Cmd。
+                // 走 tapKey，所以自动享受"按下保持 60ms"和排队。
+                val mod = p.getOrNull(1)?.toIntOrNull(16) ?: 0
+                val usage = p.getOrNull(2)?.toIntOrNull(16) ?: return true
+                link.tapKey(mod, usage)
+                true
+            }
+
+            "M" -> {
+                // M|用法码 —— 消费者页的媒体键（播放/上一首/静音…）。
+                val usage = p.getOrNull(1)?.toIntOrNull(16) ?: return true
+                link.tapConsumer(usage)
+                true
+            }
+
             "BACK" -> {
                 onUnsupported?.invoke("iPad 没有系统级的「返回」，这个键只在局域网模式有效")
                 true

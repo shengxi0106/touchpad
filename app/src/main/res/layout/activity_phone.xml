@@ -404,6 +404,42 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- 快捷按键：蓝牙连 iPad 时等同于一只外接键盘 + 媒体键 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card_dim"
+            android:orientation="vertical"
+            android:paddingLeft="8dp"
+            android:paddingTop="10dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                style="@style/SectionLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="3dp"
+                android:text="快捷按键" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="3dp"
+                android:layout_marginTop="2dp"
+                android:text="蓝牙连 iPad 时可用。局域网模式是原样重放触控，没有键盘通道。"
+                android:textColor="@color/text3"
+                android:textSize="11sp" />
+
+            <LinearLayout
+                android:id="@+id/keys_box"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical" />
+        </LinearLayout>
+
         <!-- 连接参数：面板里没有模式切换了，给个标题，别让 IP 输入框悬在两张卡片下面 -->
         <LinearLayout
             android:layout_width="match_parent"

@@ -147,6 +147,7 @@ class PhoneActivity : Activity() {
         kbStatus = findViewById(R.id.tv_kb_status)
 
         tvBt = findViewById(R.id.tv_bt)
+        buildKeys()
 
         // 蓝牙模块只在 Android 9+ 存在。低版本连这个类都不实例化，
         // 否则 HidLink 里的 BluetoothHidDevice 引用会让老系统在类加载时就崩。
@@ -1305,6 +1306,63 @@ class PhoneActivity : Activity() {
     }
 
     // ---------------- 快捷面板 ----------------
+
+    /**
+     * 快捷按键：蓝牙连 iPad 时等同外接键盘 + 媒体键。
+     *
+     * 这里发的是 HID 用法码，不是"文字"——键位表完全照搬系统键盘，不经过输入法，
+     * 也就不会像输入框那样要等组词。局域网模式没有键盘通道（平板收到的是手势重放），
+     * 所以点了只给一句提示，不乱发。
+     */
+    private fun buildKeys() {
+        val box = findViewById<LinearLayout>(R.id.keys_box)
+        if (box.childCount > 0) return
+        val rows = listOf(
+            listOf("Esc" to "K|0|29", "Tab" to "K|0|2B", "⌫" to "K|0|2A", "↵" to "K|0|28"),
+            listOf("↑" to "K|0|52", "↓" to "K|0|51", "←" to "K|0|50", "→" to "K|0|4F"),
+            listOf("Home" to "K|0|4A", "End" to "K|0|4D", "PgUp" to "K|0|4B", "PgDn" to "K|0|4E"),
+            listOf("⌘C" to "K|8|06", "⌘V" to "K|8|19", "⌘X" to "K|8|1B", "⌘Z" to "K|8|1D"),
+            listOf("⌘A" to "K|8|04", "⌘F" to "K|8|09", "⌘W" to "K|8|1A", "⌘Tab" to "K|8|2B"),
+            listOf("上一首" to "M|B6", "播放" to "M|CD", "下一首" to "M|B5", "静音" to "M|E2")
+        )
+        val m = dp(3).toInt()
+        for (row in rows) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((label, cmd) in row) {
+                val b = Button(this).apply {
+                    text = label
+                    textSize = if (label.length >= 3) 11f else 13f
+                    isAllCaps = false
+                    minWidth = 0
+                    minimumWidth = 0
+                    setPadding(0, 0, 0, 0)
+                    stateListAnimator = null
+                    setBackgroundResource(R.drawable.bg_key)
+                    setTextColor(getColor(R.color.text1))
+                    setOnClickListener { fireKey(cmd) }
+                }
+                line.addView(
+                    b,
+                    LinearLayout.LayoutParams(0, dp(40).toInt(), 1f).apply {
+                        setMargins(m, m, m, m)
+                    }
+                )
+            }
+            box.addView(line)
+        }
+    }
+
+    private fun fireKey(cmd: String) {
+        if (!btConnected()) {
+            Toast.makeText(
+                this,
+                "这些键只在蓝牙连 iPad 时有效；局域网模式请在平板上直接操作",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        sendCmd(cmd)
+    }
 
     private fun dp(v: Int): Float = v * resources.displayMetrics.density
 

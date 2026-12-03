@@ -11,8 +11,8 @@ android {
         applicationId 'com.shengxi.touchpad'
         minSdk 24
         targetSdk 34
-        versionCode 59
-        versionName '4.29'
+        versionCode 60
+        versionName '4.30'
     }
 
     buildTypes {

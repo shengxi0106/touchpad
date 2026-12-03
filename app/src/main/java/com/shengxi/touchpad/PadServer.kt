@@ -557,7 +557,7 @@ class PadServer {
 
     companion object {
         const val PORT = 8888
-        const val VERSION = "4.29"
+        const val VERSION = "4.30"
 
         /**
          * 时间轴锚点的基准延迟（ms）。
